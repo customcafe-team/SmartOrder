@@ -1,5 +1,12 @@
 package com.cafeorder.app.ui.main
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -12,7 +19,7 @@ import com.cafeorder.app.ui.menu.MenuScreen
 import com.cafeorder.app.ui.profile.ProfileScreen
 import com.cafeorder.app.ui.store.StoreScreen
 
-/** 하단 탭 4개: M(메뉴) / ♡(매장) / G(그룹) / 사람(내 정보) */
+/** 하단 탭 4개: M(메뉴) / ♡(찜) / G(그룹) / 사람(내 정보) */
 @Composable
 fun MainScreen(
     state: AppState,
@@ -23,20 +30,67 @@ fun MainScreen(
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (state.currentTab) {
-                MainTab.MENU -> MenuScreen(state, onOpenCart)
+                MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch)
                 MainTab.STORE -> StoreScreen(state, onChangeBranch)
                 MainTab.GROUP -> GroupListScreen(state, onOpenGroup)
                 MainTab.MY -> ProfileScreen(state)
             }
         }
-        NavigationBar(windowInsets = WindowInsets(0.dp)) {
+        HorizontalDivider(color = Hairline)
+        NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
             MainTab.entries.forEach { tab ->
                 NavigationBarItem(
                     selected = state.currentTab == tab,
                     onClick = { state.currentTab = tab },
-                    icon = { Text(tab.symbol, style = MaterialTheme.typography.titleMedium) },
-                    label = { Text(tab.label) },
+                    icon = { TabIcon(tab, state.currentTab == tab) },
+                    label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Espresso, selectedTextColor = Espresso,
+                        indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
+                    ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(tab: MainTab, selected: Boolean) {
+    val ink = if (selected) Espresso else Muted
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24f
+        val stroke = Stroke(width = 1.7f * u, cap = StrokeCap.Round)
+        fun point(x: Float, y: Float) = Offset(x * u, y * u)
+        when (tab) {
+            MainTab.MENU -> {
+                val p = Path().apply {
+                    moveTo(3*u, 6*u); lineTo(17*u, 6*u); lineTo(17*u, 13*u)
+                    cubicTo(17*u, 16.3f*u, 14.7f*u, 18*u, 10*u, 18*u)
+                    cubicTo(5.3f*u, 18*u, 3*u, 16.3f*u, 3*u, 13*u); close()
+                    moveTo(17*u, 8*u); cubicTo(24*u, 7*u, 24*u, 15*u, 17*u, 14*u)
+                }
+                drawPath(p, ink, style = stroke)
+                drawLine(ink, point(2f, 21f), point(20f, 21f), stroke.width, StrokeCap.Round)
+            }
+            MainTab.STORE -> {
+                val p = Path().apply {
+                    moveTo(12*u, 21*u)
+                    cubicTo(8*u, 17*u, 1*u, 12*u, 2*u, 7*u)
+                    cubicTo(3*u, 2*u, 9*u, 2*u, 12*u, 7*u)
+                    cubicTo(15*u, 2*u, 21*u, 2*u, 22*u, 7*u)
+                    cubicTo(23*u, 12*u, 16*u, 17*u, 12*u, 21*u); close()
+                }
+                drawPath(p, ink, style = stroke)
+            }
+            MainTab.GROUP -> {
+                drawCircle(ink, 3.5f*u, point(9f, 6f), style = stroke)
+                drawCircle(ink, 2.8f*u, point(18f, 8f), style = stroke)
+                drawArc(ink, 180f, 180f, false, point(1f, 13f), Size(16*u, 14*u), style = stroke)
+                drawArc(ink, 270f, 90f, false, point(12f, 14f), Size(11*u, 12*u), style = stroke)
+            }
+            MainTab.MY -> {
+                drawCircle(ink, 4f*u, point(12f, 6.5f), style = stroke)
+                drawArc(ink, 180f, 180f, false, point(3f, 13f), Size(18*u, 16*u), style = stroke)
             }
         }
     }
