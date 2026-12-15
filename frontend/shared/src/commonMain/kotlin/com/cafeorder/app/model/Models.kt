@@ -1,6 +1,13 @@
 package com.cafeorder.app.model
 
-data class Branch(val id: String, val name: String, val address: String)
+data class GeoPoint(val latitude: Double, val longitude: Double)
+
+data class Branch(
+    val id: String,
+    val name: String,
+    val address: String,
+    val location: GeoPoint? = null,
+)
 
 data class MenuCategory(val id: String, val name: String)
 

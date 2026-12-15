@@ -1,34 +1,56 @@
 package com.cafeorder.app.ui.menu
 
+import com.cafeorder.app.ui.components.HaruAsset
+import com.cafeorder.app.ui.components.HaruImage
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.cafeorder.app.AppState
 import com.cafeorder.app.ui.components.MenuRow
 
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
 @Composable
-fun MenuScreen(state: AppState, onOpenCart: () -> Unit) {
+fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = state.menuQuery,
-                onValueChange = { state.menuQuery = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("메뉴 검색") },
-                singleLine = true,
-            )
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onOpenCart) { Text("🛒 ${state.cartCount}") }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MenuSearchLine(state.menuQuery, onQueryChange = { state.menuQuery = it },
+                modifier = Modifier.weight(1f))
+            CartIconButton(state.cartCount, onOpenCart)
         }
+        BranchDropdown(state, onChangeBranch)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(state.categories, key = { it.id }) { c ->
@@ -36,13 +58,112 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit) {
                     selected = state.selectedCategoryId == c.id,
                     onClick = { state.selectedCategoryId = c.id },
                     label = { Text(c.name) },
+                    shape = RoundedCornerShape(6.dp),
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper),
                 )
             }
         }
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        LazyColumn(Modifier.weight(1f)) {
+        HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (state.menuQuery.isBlank() && state.selectedCategoryId == state.categories.firstOrNull()?.id) {
+                item(key = "haru-seasonal-banner") {
+                    HaruImage(
+                        HaruAsset.SEASONAL,
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+                            .aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+                        "싱그러운 여름 신메뉴 — Berry & Matcha Blossom",
+                        ContentScale.Fit,
+                    )
+                }
+            }
             items(state.filteredMenus, key = { it.id }) { menu ->
-                MenuRow(menu, actionLabel = "담기", onAction = { state.addToCart(menu) })
+                MenuRow(
+                    menu, actionLabel = "담기", onAction = { state.addToCart(menu) },
+                    isFavorite = state.isMenuFavorite(menu.id),
+                    onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                )
+            }
+        }
+    }
+}
+
+/** 검색 기능은 그대로 유지하고, 박스 대신 밑줄과 돋보기만 표시. */
+@Composable
+private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.weight(1f).focusRequester(focusRequester)
+                    .semantics { contentDescription = "메뉴 검색" },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Espresso),
+                singleLine = true,
+                cursorBrush = SolidColor(Espresso),
+                decorationBox = { innerTextField ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
+                        innerTextField()
+                    }
+                },
+            )
+            IconButton(
+                onClick = { focusRequester.requestFocus(); keyboard?.show() },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "검색 입력" },
+            ) {
+                Canvas(Modifier.size(21.dp)) {
+                    val u = size.width / 24f
+                    drawCircle(Espresso, radius = 6.5f*u, center = Offset(10*u, 10*u), style = Stroke(1.7f*u))
+                    drawLine(Espresso, Offset(15*u, 15*u), Offset(21*u, 21*u), 1.7f*u, StrokeCap.Round)
+                }
+            }
+        }
+        HorizontalDivider(color = Hairline)
+    }
+}
+
+/** 매장명 옆 화살표로 검색 가능한 전체 매장 목록을 연다. */
+@Composable
+private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 4.dp)) {
+        TextButton(
+            onClick = onChangeBranch,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            modifier = Modifier.semantics { contentDescription = "주문 지점 변경" },
+        ) {
+            Text(state.selectedBranch?.name ?: "매장 선택", style = MaterialTheme.typography.titleMedium, color = Espresso)
+            Spacer(Modifier.width(8.dp))
+            Text("▼", fontSize = 10.sp, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun CartIconButton(count: Int, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp).semantics(mergeDescendants = true) {
+            contentDescription = "장바구니, ${count}개 상품"
+        },
+    ) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(24.dp)) {
+                val u = size.width / 24f
+                val stroke = Stroke(width = 1.65f*u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val cart = Path().apply {
+                    moveTo(2*u, 3*u); lineTo(5*u, 3*u); lineTo(8*u, 15*u)
+                    lineTo(19*u, 15*u); lineTo(22*u, 6*u); lineTo(5.8f*u, 6*u)
+                }
+                drawPath(cart, Espresso, style = stroke)
+                drawCircle(Espresso, radius = 1.35f*u, center = Offset(9*u, 20*u), style = stroke)
+                drawCircle(Espresso, radius = 1.35f*u, center = Offset(18*u, 20*u), style = stroke)
+            }
+            if (count > 0) {
+                Badge(
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp),
+                    containerColor = Espresso, contentColor = Paper,
+                ) { Text(if (count > 99) "99+" else count.toString()) }
             }
         }
     }

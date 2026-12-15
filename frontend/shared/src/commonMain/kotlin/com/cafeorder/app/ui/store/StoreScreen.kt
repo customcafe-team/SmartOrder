@@ -1,33 +1,119 @@
 package com.cafeorder.app.ui.store
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
-import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.FavoriteTab
+import com.cafeorder.app.MainTab
+import com.cafeorder.app.ui.components.FavoriteButton
+import com.cafeorder.app.ui.components.HaruAsset
+import com.cafeorder.app.ui.components.HaruImage
+import com.cafeorder.app.ui.components.MenuRow
+import com.cafeorder.app.ui.theme.*
 
-/**
- * 와이어프레임 3: ♡ 탭 (상단 사선 배너 + "매장").
- * TODO: 이 탭의 정확한 역할(즐겨찾기 매장? 매장 정보?)을 팀과 확정.
- */
+/** ♡ 탭: 찜한 메뉴와 매장을 각각 표시한다. */
 @Composable
 fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(120.dp).background(Color(0xFFE0E0E0))) { // TODO: 배너 이미지
-            Text("배너", Modifier.align(Alignment.Center), color = Color.Gray)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            FavoriteTab.entries.forEach { tab ->
+                val selected = state.favoriteTab == tab
+                Column(
+                    Modifier.weight(1f).semantics { this.selected = selected }
+                        .clickable(role = Role.Tab) { state.favoriteTab = tab },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(tab.label, Modifier.padding(vertical = 14.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) Espresso else Muted)
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) Espresso else Hairline))
+                }
+            }
         }
-        ScreenHeader("매장")
-        val b = state.selectedBranch
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(b?.name ?: "지점 미선택", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(b?.address ?: "", color = Color.Gray)
-            OutlinedButton(onClick = onChangeBranch) { Text("지점 변경") }
+        when (state.favoriteTab) {
+            FavoriteTab.MENU -> {
+                if (state.favoriteMenus.isEmpty()) {
+                    FavoriteEmpty("찜한 메뉴가 없어요", "마음에 드는 메뉴의 하트를 눌러 보세요.",
+                        "메뉴 보러 가기", { state.currentTab = MainTab.MENU }, Modifier.weight(1f))
+                } else {
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
+                        items(state.favoriteMenus, key = { it.id }) { menu ->
+                            MenuRow(menu, "담기", { state.addToCart(menu) },
+                                isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) })
+                        }
+                    }
+                }
+            }
+            FavoriteTab.STORE -> {
+                // 현재 주문 지점은 정보만 표시한다. 변경은 메뉴 탭에서 가능하다.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("현재 주문 지점", style = MaterialTheme.typography.labelSmall, color = Muted)
+                        Text(state.selectedBranch?.name ?: "지점 미선택", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (state.favoriteBranches.isEmpty()) {
+                    FavoriteEmpty("찜한 매장이 없어요", "지점 선택 화면에서 매장의 하트를 눌러 보세요.",
+                        "매장 둘러보기", onChangeBranch, Modifier.weight(1f))
+                } else {
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(state.favoriteBranches, key = { it.id }) { branch ->
+                            val shape = RoundedCornerShape(8.dp)
+                            Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Hairline, shape)) {
+                                HaruImage(HaruAsset.STOREFRONT,
+                                    Modifier.fillMaxWidth().aspectRatio(2.5f), "하루커피 브랜드 이미지")
+                                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(branch.name, fontWeight = FontWeight.SemiBold)
+                                        Text(branch.address, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                    }
+                                    FavoriteButton(true, { state.toggleBranchFavorite(branch.id) }, branch.name)
+                                }
+                                OutlinedButton(onClick = {
+                                    state.selectedBranch = branch
+                                    state.currentTab = MainTab.MENU
+                                }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                    Text("이 지점에서 주문")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun FavoriteEmpty(title: String, message: String, action: String, onAction: () -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("♡", style = MaterialTheme.typography.displaySmall, color = Sand)
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = Muted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(onClick = onAction) { Text(action) }
     }
 }

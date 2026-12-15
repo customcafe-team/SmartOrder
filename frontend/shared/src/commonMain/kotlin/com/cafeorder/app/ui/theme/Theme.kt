@@ -1,17 +1,68 @@
 package com.cafeorder.app.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// Reference palette: cream, sand, walnut, espresso.
+val Cream = Color(0xFFF5F0E8)
+val Sand = Color(0xFFD8C5AF)
+val Walnut = Color(0xFF745442)
+val Espresso = Color(0xFF292420)
+val Paper = Color(0xFFFFFCF8)
+val Muted = Color(0xFF796E64)
+val Hairline = Color(0xFFE3DAD0)
 
 private val Colors = lightColorScheme(
-    primary = Color(0xFF00704A),
-    onPrimary = Color.White,
-    secondaryContainer = Color(0xFFD4E9E2),
+    primary = Espresso,
+    onPrimary = Paper,
+    primaryContainer = Sand,
+    onPrimaryContainer = Espresso,
+    secondary = Walnut,
+    onSecondary = Paper,
+    secondaryContainer = Cream,
+    onSecondaryContainer = Espresso,
+    tertiary = Walnut,
+    onTertiary = Paper,
+    background = Paper,
+    onBackground = Espresso,
+    surface = Paper,
+    onSurface = Espresso,
+    surfaceVariant = Cream,
+    onSurfaceVariant = Muted,
+    surfaceTint = Color.Transparent,
+    outline = Muted,
+    outlineVariant = Hairline,
+)
+
+private val BaseTypography = Typography()
+private val CafeTypography = BaseTypography.copy(
+    headlineSmall = BaseTypography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+    titleLarge = BaseTypography.titleLarge.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = BaseTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    bodyMedium = BaseTypography.bodyMedium.copy(lineHeight = 21.sp, letterSpacing = 0.sp),
+    labelLarge = BaseTypography.labelLarge.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
 )
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Colors, content = content)
+    MaterialTheme(
+        colorScheme = Colors,
+        typography = CafeTypography,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(4.dp),
+            small = RoundedCornerShape(8.dp),
+            medium = RoundedCornerShape(10.dp),
+            large = RoundedCornerShape(12.dp),
+            extraLarge = RoundedCornerShape(16.dp),
+        ),
+        content = content,
+    )
 }

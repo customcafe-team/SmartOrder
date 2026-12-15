@@ -4,10 +4,11 @@ import com.cafeorder.app.model.*
 
 /** 백엔드 API가 나오기 전까지 쓰는 더미 데이터. API 연동 시 Repository로 교체. */
 object FakeData {
+    // 위치 기능 시연용 가상 좌표. 실제 매장 좌표는 추후 API에서 받아야 한다.
     val branches = listOf(
-        Branch("b1", "춘천 한림대점", "강원 춘천시 한림대학길 1"),
-        Branch("b2", "춘천 명동점", "강원 춘천시 중앙로 10"),
-        Branch("b3", "춘천 석사점", "강원 춘천시 석사로 20"),
+        Branch("b1", "춘천 한림대점", "강원 춘천시 한림대학길 1", GeoPoint(37.8865, 127.7382)),
+        Branch("b2", "춘천 명동점", "강원 춘천시 중앙로 10", GeoPoint(37.8795, 127.7279)),
+        Branch("b3", "춘천 석사점", "강원 춘천시 석사로 20", GeoPoint(37.8554, 127.7530)),
     )
 
     val categories = listOf(
