@@ -41,12 +41,12 @@ object FakeData {
         // 내가 팀장인 그룹
         Group(
             id = "g1", name = "개발팀", leaderId = "me",
-            members = listOf(Member("me", "김사이렌"), Member("u2", "박팀원"), Member("u3", "이팀원")),
+            members = listOf(GroupMember("me", "김사이렌", role = GroupRole.LEADER), GroupMember("u2", "박팀원"), GroupMember("u3", "이팀원")),
         ),
         // 내가 팀원인 그룹
         Group(
             id = "g2", name = "동아리", leaderId = "u4",
-            members = listOf(Member("u4", "최회장"), Member("me", "김사이렌"), Member("u5", "정부원")),
+            members = listOf(GroupMember("u4", "최회장", role = GroupRole.LEADER), GroupMember("me", "김사이렌"), GroupMember("u5", "정부원")),
         ),
     )
 }
