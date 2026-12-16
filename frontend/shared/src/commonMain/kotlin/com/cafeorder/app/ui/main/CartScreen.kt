@@ -42,15 +42,21 @@ fun CartScreen(state: AppState, onBack: () -> Unit) {
             }
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.cart, key = { it.menu.id }) { item ->
-                    Row(Modifier.fillMaxWidth().border(1.dp, Hairline, RoundedCornerShape(8.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.menu.name, style = MaterialTheme.typography.titleMedium)
-                            Text((item.menu.price * item.quantity).toWon(), style = MaterialTheme.typography.bodySmall)
+                items(state.cart, key = { it.key }) { item ->
+                    Column(Modifier.fillMaxWidth().border(1.dp, Hairline, RoundedCornerShape(8.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(item.menu.name, style = MaterialTheme.typography.titleMedium)
+                        if (item.options.label.isNotBlank()) {
+                            Text(item.options.label, style = MaterialTheme.typography.bodySmall, color = Muted)
                         }
-                        OutlinedButton(onClick = { state.removeFromCart(item.menu) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("-") }
-                        Text("${item.quantity}", Modifier.padding(horizontal = 12.dp))
-                        OutlinedButton(onClick = { state.addToCart(item.menu) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("+") }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.lineTotal.toWon(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            OutlinedButton(onClick = { state.removeConfiguredFromCart(item) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("-") }
+                            Text("${item.quantity}", Modifier.padding(horizontal = 12.dp))
+                            OutlinedButton(onClick = { state.addConfiguredToCart(item.menu, item.options, 1) },
+                                enabled = item.quantity < com.cafeorder.app.model.MAX_CART_QUANTITY,
+                                modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("+") }
+                        }
                     }
                 }
             }

@@ -78,9 +78,10 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
             }
             items(state.filteredMenus, key = { it.id }) { menu ->
                 MenuRow(
-                    menu, actionLabel = "담기", onAction = { state.addToCart(menu) },
+                    menu, actionLabel = "담기", onAction = { state.menuDetail = menu },
                     isFavorite = state.isMenuFavorite(menu.id),
                     onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                    onOpenDetails = { state.menuDetail = menu },
                 )
             }
         }

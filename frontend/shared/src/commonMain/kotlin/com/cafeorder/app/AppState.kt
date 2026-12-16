@@ -70,7 +70,8 @@ class AppState(private val storage: CafeLocalStore? = null) {
     var profile by mutableStateOf(FakeData.me.copy(
         showBarcodeOnLaunch = storage?.read("barcode_on_launch") == "true",
     ))
-    val cart = mutableStateListOf<CartItem>()
+    val cart = mutableStateListOf<ConfiguredCartItem>()
+    var menuDetail by mutableStateOf<MenuItem?>(null)
     val groups = mutableStateListOf<Group>().apply { addAll(FakeData.groups) }
 
     val filteredMenus: List<MenuItem>
@@ -89,15 +90,8 @@ class AppState(private val storage: CafeLocalStore? = null) {
         val savedBranches = storage?.read("favorite_branches").orEmpty().split(',').toSet()
         favoriteMenuIds.addAll(menus.filter { it.id in savedMenus }.map { it.id })
         favoriteBranchIds.addAll(branches.filter { it.id in savedBranches }.map { it.id })
-        // ID만 저장하고 현재 메뉴 데이터로 복원하여 삭제된 메뉴는 제외한다.
-        storage?.read("cart").orEmpty().split(',').forEach { entry ->
-            val pair = entry.split(':', limit = 2)
-            val menu = menus.firstOrNull { it.id == pair.firstOrNull() }
-            val quantity = pair.getOrNull(1)?.toIntOrNull()
-            if (menu != null && quantity != null && quantity > 0 && cart.none { it.menu.id == menu.id }) {
-                cart.add(CartItem(menu, quantity))
-            }
-        }
+        // 이전 장바구니 포맷도 기본 옵션으로 복원한다.
+        cart.addAll(decodeCart(storage?.read("cart").orEmpty(), menus))
         groups.indices.forEach { i ->
             val group = groups[i]
             val saved = storage?.read("group.${group.id}") ?: return@forEach
@@ -132,12 +126,29 @@ class AppState(private val storage: CafeLocalStore? = null) {
 
     // ---- 장바구니 ----
     val cartCount: Int get() = cart.sumOf { it.quantity }
-    val cartTotal: Int get() = cart.sumOf { it.menu.price * it.quantity }
+    val cartTotal: Int get() = cart.sumOf { it.lineTotal }
 
     fun addToCart(menu: MenuItem) {
-        val i = cart.indexOfFirst { it.menu.id == menu.id }
-        if (i >= 0) cart[i] = cart[i].copy(quantity = cart[i].quantity + 1)
-        else cart.add(CartItem(menu))
+        addConfiguredToCart(menu, defaultMenuOptions(menu), 1)
+    }
+
+    fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
+        if (!validMenuOptions(menu, options) || quantity !in 1..MAX_CART_QUANTITY) return false
+        val line = ConfiguredCartItem(menu, options, quantity)
+        val i = cart.indexOfFirst { it.key == line.key }
+        val newQuantity = (if (i >= 0) cart[i].quantity else 0) + quantity
+        if (newQuantity > MAX_CART_QUANTITY) return false
+        if (i >= 0) cart[i] = cart[i].copy(quantity = newQuantity)
+        else cart.add(line)
+        saveCart()
+        return true
+    }
+
+    fun removeConfiguredFromCart(item: ConfiguredCartItem) {
+        val i = cart.indexOfFirst { it.key == item.key }
+        if (i < 0) return
+        if (cart[i].quantity > 1) cart[i] = cart[i].copy(quantity = cart[i].quantity - 1)
+        else cart.removeAt(i)
         saveCart()
     }
 
@@ -155,7 +166,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
     }
 
     private fun saveCart() {
-        storage?.write("cart", cart.joinToString(",") { "${it.menu.id}:${it.quantity}" })
+        storage?.write("cart", encodeCart(cart))
     }
 
     // ---- 그룹별 닉네임 (현재는 기기 저장, Supabase 연동 시 group_members.nickname) ----

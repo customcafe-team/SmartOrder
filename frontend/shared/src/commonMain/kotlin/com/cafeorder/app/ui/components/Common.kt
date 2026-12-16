@@ -2,6 +2,7 @@ package com.cafeorder.app.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Path
@@ -110,14 +111,16 @@ fun MenuRow(
     enabled: Boolean = true,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    onOpenDetails: (() -> Unit)? = null,
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MenuThumbnail(menu, Modifier.size(76.dp))
-        Column(Modifier.weight(1f)) {
+        val detailClick = if (onOpenDetails != null) Modifier.clickable(onClick = onOpenDetails) else Modifier
+        MenuThumbnail(menu, Modifier.size(76.dp).then(detailClick))
+        Column(Modifier.weight(1f).then(detailClick)) {
             Text(menu.name, fontWeight = FontWeight.SemiBold, color = Espresso)
             Spacer(Modifier.height(3.dp))
             Text(menu.description, style = MaterialTheme.typography.bodySmall, color = Muted)
