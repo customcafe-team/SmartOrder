@@ -1,0 +1,98 @@
+package com.cafeorder.app
+
+import com.cafeorder.app.data.CafeLocalStore
+import com.cafeorder.app.model.*
+import com.cafeorder.app.repository.LocalCafeRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LocalCafeRepositoryTest {
+    private class MemoryStore(initial: Map<String, String> = emptyMap()) : CafeLocalStore {
+        val values = initial.toMutableMap()
+        override fun read(key: String): String? = values[key]
+        override fun write(key: String, value: String) { values[key] = value }
+    }
+
+    @Test
+    fun existingStorageIsStillReadable() {
+        val store = MemoryStore(mapOf(
+            "branch" to "b2",
+            "favorite_menus" to "m3,missing,m1",
+            "favorite_branches" to "b3",
+            "cart" to "m1:2,m3:1:ICE:LARGE:1",
+            "barcode_on_launch" to "true",
+            "group.g1" to "COLLECTING|me:m1,u2:m3,missing:m2",
+            "group_nickname.2:g1.me" to "개발팀 닉네임",
+            "group_nickname.2:g2.me" to "동아리 닉네임",
+        ))
+        val state = AppState(LocalCafeRepository(store))
+        assertEquals("b2", state.selectedBranch?.id)
+        assertEquals(listOf("m1", "m3"), state.favoriteMenus.map { it.id })
+        assertEquals(listOf("b3"), state.favoriteBranches.map { it.id })
+        assertEquals(3, state.cartCount)
+        assertEquals(15000, state.cartTotal)
+        assertTrue(state.profile.showBarcodeOnLaunch)
+        val group = state.groups.first { it.id == "g1" }
+        assertEquals(GroupOrderStatus.COLLECTING, group.status)
+        assertEquals(mapOf("me" to "m1", "u2" to "m3"), group.selections.mapValues { it.value.id })
+        assertEquals("개발팀 닉네임", state.groupNickname("g1"))
+        assertEquals("동아리 닉네임", state.groupNickname("g2"))
+    }
+
+    @Test
+    fun changesSurviveStateRecreation() {
+        val store = MemoryStore()
+        val state = AppState(LocalCafeRepository(store))
+        val menu = state.menus.first()
+        state.selectedBranch = state.branches.last()
+        state.toggleMenuFavorite(menu.id)
+        state.toggleBranchFavorite(state.branches.last().id)
+        val options = MenuOptions(DrinkTemperature.ICE, DrinkSize.LARGE, true, false)
+        assertTrue(state.addConfiguredToCart(menu, options, 2))
+        assertTrue(state.setGroupNickname("g1", "  새로운 별명  "))
+        assertTrue(state.setGroupNickname("g2", "다른 별명"))
+        state.setShowBarcodeOnLaunch(true)
+        state.startGroupOrder("g1")
+        state.selectMenuInGroup("g1", menu)
+        state.submitGroupOrder("g1")
+        val restored = AppState(LocalCafeRepository(store))
+        assertEquals(state.selectedBranch, restored.selectedBranch)
+        assertEquals(state.favoriteMenus, restored.favoriteMenus)
+        assertEquals(state.favoriteBranches, restored.favoriteBranches)
+        assertEquals(state.cart.toList(), restored.cart.toList())
+        assertEquals(state.cartTotal, restored.cartTotal)
+        assertEquals("새로운 별명", restored.groupNickname("g1"))
+        assertEquals("다른 별명", restored.groupNickname("g2"))
+        assertTrue(restored.profile.showBarcodeOnLaunch)
+        assertEquals(GroupOrderStatus.ORDERED, restored.groups.first { it.id == "g1" }.status)
+        assertEquals(menu, restored.groups.first { it.id == "g1" }.selections["me"])
+        restored.clearCart()
+        restored.toggleMenuFavorite(menu.id)
+        restored.toggleBranchFavorite(state.branches.last().id)
+        val cleared = AppState(LocalCafeRepository(store))
+        assertTrue(cleared.cart.isEmpty())
+        assertTrue(cleared.favoriteMenus.isEmpty())
+        assertTrue(cleared.favoriteBranches.isEmpty())
+    }
+
+    @Test
+    fun invalidDemoDataAndInputsRemainSafe() {
+        val store = MemoryStore(mapOf(
+            "branch" to "missing",
+            "cart" to "missing:4,m1:abc,m7:1:HOT:LARGE:3",
+            "group.g1" to "INVALID|me:m1",
+            "group_nickname.2:g1.me" to "x",
+        ))
+        val state = AppState(LocalCafeRepository(store))
+        assertEquals(state.branches.first(), state.selectedBranch)
+        assertTrue(state.cart.isEmpty())
+        assertEquals(GroupOrderStatus.WAITING, state.groups.first { it.id == "g1" }.status)
+        assertEquals(state.profile.name, state.groupNickname("g1"))
+        assertFalse(state.setGroupNickname("g1", "x"))
+        assertFalse(state.addConfiguredToCart(state.menus.first(), MenuOptions(), 1))
+        state.startGroupOrder("g2")
+        assertEquals(GroupOrderStatus.WAITING, state.groups.first { it.id == "g2" }.status)
+    }
+}
