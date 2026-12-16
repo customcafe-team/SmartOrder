@@ -4,8 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.cafeorder.app.data.FakeData
-import com.cafeorder.app.data.CafeLocalStore
+import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.data.branchesByDistance
 import com.cafeorder.app.model.*
 
@@ -19,22 +18,21 @@ enum class MainTab(val symbol: String, val label: String) {
 enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
 
 /**
- * 앱 전체 상태. 더미 데이터와 기기 내 저장소를 사용한다.
- * TODO: 백엔드 연동 시 ViewModel + Repository(Ktor)로 분리.
+ * 화면에서 사용하는 Compose 상태와 사용자 동작을 관리한다.
+ * 데이터 조회 및 기기 저장은 LocalCafeRepository에 위임한다.
+ * 실제 서버 연동 시 비동기 로딩/오류 상태와 서버 검증을 추가해야 한다.
  */
-class AppState(private val storage: CafeLocalStore? = null) {
+class AppState(private val repository: LocalCafeRepository = LocalCafeRepository()) {
     // ---- 화면 상태 ----
     var currentTab by mutableStateOf(MainTab.MENU)
     var menuQuery by mutableStateOf("")
-    var selectedCategoryId by mutableStateOf(FakeData.categories.first { it.id != "all" }.id)
 
     // ---- 데이터 ----
-    val branches = FakeData.branches
-    val categories = FakeData.categories.filterNot { it.id == "all" }
-    val menus = FakeData.menus
-    private var branchSelection by mutableStateOf(
-        branches.firstOrNull { it.id == storage?.read("branch") } ?: branches.firstOrNull(),
-    )
+    val branches = repository.loadBranches()
+    val categories = repository.loadCategories()
+    val menus = repository.loadMenus()
+    var selectedCategoryId by mutableStateOf(categories.first().id)
+    private var branchSelection by mutableStateOf(repository.loadSelectedBranch(branches))
     private var manuallySelectedBranch = false
     var selectedBranch: Branch?
         get() = branchSelection
@@ -44,7 +42,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
         }
     private fun saveBranch(value: Branch?) {
         branchSelection = value
-        storage?.write("branch", value?.id.orEmpty())
+        repository.saveSelectedBranch(value)
     }
 
     // 위치는 이번 앱 실행 중에만 사용하며 저장하거나 서버로 전송하지 않는다.
@@ -67,12 +65,10 @@ class AppState(private val storage: CafeLocalStore? = null) {
                 (branch.name.contains(query.trim(), ignoreCase = true) ||
                     branch.address.contains(query.trim(), ignoreCase = true))
         }
-    var profile by mutableStateOf(FakeData.me.copy(
-        showBarcodeOnLaunch = storage?.read("barcode_on_launch") == "true",
-    ))
+    var profile by mutableStateOf(repository.loadProfile())
     val cart = mutableStateListOf<ConfiguredCartItem>()
     var menuDetail by mutableStateOf<MenuItem?>(null)
-    val groups = mutableStateListOf<Group>().apply { addAll(FakeData.groups) }
+    val groups = mutableStateListOf<Group>().apply { addAll(repository.loadGroups(menus)) }
 
     val filteredMenus: List<MenuItem>
         get() = menus.filter {
@@ -86,26 +82,9 @@ class AppState(private val storage: CafeLocalStore? = null) {
     private val favoriteBranchIds = mutableStateListOf<String>()
 
     init {
-        val savedMenus = storage?.read("favorite_menus").orEmpty().split(',').toSet()
-        val savedBranches = storage?.read("favorite_branches").orEmpty().split(',').toSet()
-        favoriteMenuIds.addAll(menus.filter { it.id in savedMenus }.map { it.id })
-        favoriteBranchIds.addAll(branches.filter { it.id in savedBranches }.map { it.id })
-        // 이전 장바구니 포맷도 기본 옵션으로 복원한다.
-        cart.addAll(decodeCart(storage?.read("cart").orEmpty(), menus))
-        groups.indices.forEach { i ->
-            val group = groups[i]
-            val saved = storage?.read("group.${group.id}") ?: return@forEach
-            val parts = saved.split('|', limit = 2)
-            val status = GroupOrderStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
-                ?: return@forEach
-            val selections = parts.getOrNull(1).orEmpty().split(',').mapNotNull { entry ->
-                val pair = entry.split(':', limit = 2)
-                val member = group.members.firstOrNull { it.id == pair.firstOrNull() }
-                val menu = menus.firstOrNull { it.id == pair.getOrNull(1) }
-                if (member != null && menu != null) member.id to menu else null
-            }.toMap()
-            groups[i] = group.copy(status = status, selections = selections)
-        }
+        favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(menus))
+        favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(branches))
+        cart.addAll(repository.loadCart(menus))
     }
 
     val favoriteMenus: List<MenuItem> get() = menus.filter { isMenuFavorite(it.id) }
@@ -116,12 +95,12 @@ class AppState(private val storage: CafeLocalStore? = null) {
 
     fun toggleMenuFavorite(id: String) {
         if (!favoriteMenuIds.remove(id) && menus.any { it.id == id }) favoriteMenuIds.add(id)
-        storage?.write("favorite_menus", favoriteMenuIds.joinToString(","))
+        repository.saveFavoriteMenuIds(favoriteMenuIds)
     }
 
     fun toggleBranchFavorite(id: String) {
         if (!favoriteBranchIds.remove(id) && branches.any { it.id == id }) favoriteBranchIds.add(id)
-        storage?.write("favorite_branches", favoriteBranchIds.joinToString(","))
+        repository.saveFavoriteBranchIds(favoriteBranchIds)
     }
 
     // ---- 장바구니 ----
@@ -166,30 +145,30 @@ class AppState(private val storage: CafeLocalStore? = null) {
     }
 
     private fun saveCart() {
-        storage?.write("cart", encodeCart(cart))
+        repository.saveCart(cart)
     }
 
-    // ---- 그룹별 닉네임 (현재는 기기 저장, Supabase 연동 시 group_members.nickname) ----
+    // ---- 그룹별 닉네임 (현재는 로컬 Repository 사용) ----
     private var groupNicknames by mutableStateOf(groups.mapNotNull { group ->
         val member = group.members.firstOrNull { it.id == profile.id } ?: return@mapNotNull null
-        val key = groupNicknameKey(group.id, member.id)
-        val saved = storage?.read(key)?.takeIf { groupNicknameError(it) == null }
+        val key = group.id to member.id
+        val saved = repository.loadGroupNickname(group.id, member.id)
         if (saved == null) null else key to saved
     }.toMap())
 
     fun groupNickname(groupId: String): String? {
         val member = groups.firstOrNull { it.id == groupId }
             ?.members?.firstOrNull { it.id == profile.id } ?: return null
-        return groupNicknames[groupNicknameKey(groupId, member.id)] ?: member.name
+        return groupNicknames[groupId to member.id] ?: member.name
     }
 
     fun setGroupNickname(groupId: String, nickname: String): Boolean {
         if (groupNicknameError(nickname) != null) return false
         val member = groups.firstOrNull { it.id == groupId }
             ?.members?.firstOrNull { it.id == profile.id } ?: return false
-        val key = groupNicknameKey(groupId, member.id)
+        val key = groupId to member.id
         val trimmed = nickname.trim()
-        storage?.write(key, trimmed)
+        repository.saveGroupNickname(groupId, member.id, trimmed)
         groupNicknames = groupNicknames + (key to trimmed)
         return true
     }
@@ -197,7 +176,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
     // ---- 프로필 ----
     fun setShowBarcodeOnLaunch(value: Boolean) {
         profile = profile.copy(showBarcodeOnLaunch = value)
-        storage?.write("barcode_on_launch", value.toString())
+        repository.saveShowBarcodeOnLaunch(value)
     }
 
     // ---- 그룹 주문 (핵심 기능) ----
@@ -208,8 +187,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
         if (i >= 0) {
             val updated = transform(groups[i])
             groups[i] = updated
-            val picks = updated.selections.entries.joinToString(",") { "${it.key}:${it.value.id}" }
-            storage?.write("group.$id", "${updated.status.name}|$picks")
+            repository.saveGroup(updated)
         }
     }
 

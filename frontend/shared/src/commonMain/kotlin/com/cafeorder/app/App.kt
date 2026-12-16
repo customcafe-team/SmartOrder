@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cafeorder.app.data.rememberCafeLocalStore
+import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.data.ObserveBranchLocation
 import com.cafeorder.app.ui.profile.MembershipBarcodeDialog
 import androidx.compose.runtime.mutableStateListOf
@@ -25,7 +26,7 @@ import com.cafeorder.app.ui.theme.AppTheme
 fun App() {
     AppTheme {
         val storage = rememberCafeLocalStore()
-        val state = remember(storage) { AppState(storage) }
+        val state = remember(storage) { AppState(LocalCafeRepository(storage)) }
         // 앱 시작 시 저장된 설정을 한 번만 읽는다. 설정을 켠 즉시 팝업을 띄우지는 않는다.
         var showLaunchBarcode by remember(state) { mutableStateOf(state.profile.showBarcodeOnLaunch) }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
