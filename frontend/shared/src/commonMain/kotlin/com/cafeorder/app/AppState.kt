@@ -4,8 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.cafeorder.app.data.FakeData
 import com.cafeorder.app.data.CafeLocalStore
+import com.cafeorder.app.data.FakeData
+import com.cafeorder.app.data.MenuRepository
 import com.cafeorder.app.data.branchesByDistance
 import com.cafeorder.app.model.*
 
@@ -19,8 +20,7 @@ enum class MainTab(val symbol: String, val label: String) {
 enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
 
 /**
- * 앱 전체 상태. 더미 데이터와 기기 내 저장소를 사용한다.
- * TODO: 백엔드 연동 시 ViewModel + Repository(Ktor)로 분리.
+ * 앱 전체 상태. 메뉴는 Supabase DB에서 불러오고, 나머지 임시 상태는 기기 내 저장소를 사용한다.
  */
 class AppState(private val storage: CafeLocalStore? = null) {
     // ---- 화면 상태 ----
@@ -31,7 +31,34 @@ class AppState(private val storage: CafeLocalStore? = null) {
     // ---- 데이터 ----
     val branches = FakeData.branches
     val categories = FakeData.categories.filterNot { it.id == "all" }
-    val menus = FakeData.menus
+
+    var menus by mutableStateOf<List<MenuItem>>(FakeData.menus)
+        private set
+
+    var isLoadingMenus by mutableStateOf(false)
+        private set
+
+    var menuLoadError by mutableStateOf<String?>(null)
+        private set
+
+    private val menuRepository = MenuRepository()
+
+    suspend fun loadMenus(storeId: String? = null) {
+        isLoadingMenus = true
+        menuLoadError = null
+        try {
+            val fetched = menuRepository.fetchMenus(storeId)
+            if (fetched.isNotEmpty()) {
+                menus = fetched
+                syncSavedStateWithMenus()
+            }
+        } catch (e: Exception) {
+            menuLoadError = e.message ?: "메뉴를 불러오지 못했습니다."
+        } finally {
+            isLoadingMenus = false
+        }
+    }
+
     private var branchSelection by mutableStateOf(
         branches.firstOrNull { it.id == storage?.read("branch") } ?: branches.firstOrNull(),
     )
@@ -64,9 +91,10 @@ class AppState(private val storage: CafeLocalStore? = null) {
     fun searchBranches(query: String, favoritesOnly: Boolean): List<Branch> =
         nearbyBranches.filter { branch ->
             (!favoritesOnly || isBranchFavorite(branch.id)) &&
-                (branch.name.contains(query.trim(), ignoreCase = true) ||
-                    branch.address.contains(query.trim(), ignoreCase = true))
+                    (branch.name.contains(query.trim(), ignoreCase = true) ||
+                            branch.address.contains(query.trim(), ignoreCase = true))
         }
+
     var profile by mutableStateOf(FakeData.me.copy(
         showBarcodeOnLaunch = storage?.read("barcode_on_launch") == "true",
     ))
@@ -77,7 +105,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
     val filteredMenus: List<MenuItem>
         get() = menus.filter {
             it.categoryId == selectedCategoryId &&
-                it.name.contains(menuQuery.trim(), ignoreCase = true)
+                    it.name.contains(menuQuery.trim(), ignoreCase = true)
         }
 
     // ---- 찜 목록 (서버 연동 전 기기 내 저장) ----
@@ -86,12 +114,19 @@ class AppState(private val storage: CafeLocalStore? = null) {
     private val favoriteBranchIds = mutableStateListOf<String>()
 
     init {
-        val savedMenus = storage?.read("favorite_menus").orEmpty().split(',').toSet()
         val savedBranches = storage?.read("favorite_branches").orEmpty().split(',').toSet()
-        favoriteMenuIds.addAll(menus.filter { it.id in savedMenus }.map { it.id })
         favoriteBranchIds.addAll(branches.filter { it.id in savedBranches }.map { it.id })
-        // 이전 장바구니 포맷도 기본 옵션으로 복원한다.
+        syncSavedStateWithMenus()
+    }
+
+    private fun syncSavedStateWithMenus() {
+        val savedMenus = storage?.read("favorite_menus").orEmpty().split(',').toSet()
+        favoriteMenuIds.clear()
+        favoriteMenuIds.addAll(menus.filter { it.id in savedMenus }.map { it.id })
+
+        cart.clear()
         cart.addAll(decodeCart(storage?.read("cart").orEmpty(), menus))
+
         groups.indices.forEach { i ->
             val group = groups[i]
             val saved = storage?.read("group.${group.id}") ?: return@forEach
@@ -230,7 +265,7 @@ class AppState(private val storage: CafeLocalStore? = null) {
 
     /** 개발 중 혼자 테스트용: 다른 팀원 메뉴를 임의로 채움 */
     fun debugFillOthers(groupId: String) = updateGroup(groupId) { g ->
-        if (g.status != GroupOrderStatus.COLLECTING) g
+        if (g.status != GroupOrderStatus.COLLECTING || menus.isEmpty()) g
         else g.copy(
             selections = g.selections + g.members.filter { it.id != profile.id }
                 .mapIndexed { idx, m -> m.id to menus[idx % menus.size] }

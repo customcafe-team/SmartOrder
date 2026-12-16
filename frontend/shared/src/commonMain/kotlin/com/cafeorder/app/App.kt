@@ -5,20 +5,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import com.cafeorder.app.data.rememberCafeLocalStore
-import com.cafeorder.app.data.ObserveBranchLocation
-import com.cafeorder.app.ui.profile.MembershipBarcodeDialog
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.cafeorder.app.data.ObserveBranchLocation
+import com.cafeorder.app.data.rememberCafeLocalStore
 import com.cafeorder.app.navigation.Route
 import com.cafeorder.app.ui.branch.BranchSelectScreen
 import com.cafeorder.app.ui.group.GroupDetailScreen
 import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.MainScreen
+import com.cafeorder.app.ui.profile.MembershipBarcodeDialog
 import com.cafeorder.app.ui.theme.AppTheme
 
 @Composable
@@ -26,6 +27,12 @@ fun App() {
     AppTheme {
         val storage = rememberCafeLocalStore()
         val state = remember(storage) { AppState(storage) }
+
+        // 앱 시작 시 Supabase menus 테이블에서 전체 메뉴 목록을 불러온다.
+        LaunchedEffect(state) {
+            state.loadMenus()
+        }
+
         // 앱 시작 시 저장된 설정을 한 번만 읽는다. 설정을 켠 즉시 팝업을 띄우지는 않는다.
         var showLaunchBarcode by remember(state) { mutableStateOf(state.profile.showBarcodeOnLaunch) }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
