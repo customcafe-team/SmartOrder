@@ -54,8 +54,9 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(state.favoriteMenus, key = { it.id }) { menu ->
-                            MenuRow(menu, "담기", { state.addToCart(menu) },
-                                isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) })
+                            MenuRow(menu, "담기", { state.menuDetail = menu },
+                                isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                                onOpenDetails = { state.menuDetail = menu })
                         }
                     }
                 }

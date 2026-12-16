@@ -18,6 +18,7 @@ import com.cafeorder.app.ui.group.GroupListScreen
 import com.cafeorder.app.ui.menu.MenuScreen
 import com.cafeorder.app.ui.profile.ProfileScreen
 import com.cafeorder.app.ui.store.StoreScreen
+import com.cafeorder.app.ui.menu.MenuDetailScreen
 
 /** 하단 탭 4개: M(메뉴) / ♡(찜) / G(그룹) / 사람(내 정보) */
 @Composable
@@ -28,27 +29,42 @@ fun MainScreen(
     onChangeBranch: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            when (state.currentTab) {
-                MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch)
-                MainTab.STORE -> StoreScreen(state, onChangeBranch)
-                MainTab.GROUP -> GroupListScreen(state, onOpenGroup)
-                MainTab.MY -> ProfileScreen(state)
+        val menu = state.menuDetail
+        if (menu != null) {
+            MenuDetailScreen(
+                menu = menu,
+                isFavorite = state.isMenuFavorite(menu.id),
+                onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                onBack = { state.menuDetail = null },
+                onConfirm = { options, quantity ->
+                    state.addConfiguredToCart(menu, options, quantity).also { success ->
+                        if (success) state.menuDetail = null
+                    }
+                },
+            )
+        } else {
+            Box(Modifier.weight(1f)) {
+                when (state.currentTab) {
+                    MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch)
+                    MainTab.STORE -> StoreScreen(state, onChangeBranch)
+                    MainTab.GROUP -> GroupListScreen(state, onOpenGroup)
+                    MainTab.MY -> ProfileScreen(state)
+                }
             }
-        }
-        HorizontalDivider(color = Hairline)
-        NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
-            MainTab.entries.forEach { tab ->
-                NavigationBarItem(
-                    selected = state.currentTab == tab,
-                    onClick = { state.currentTab = tab },
-                    icon = { TabIcon(tab, state.currentTab == tab) },
-                    label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Espresso, selectedTextColor = Espresso,
-                        indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
-                    ),
-                )
+            HorizontalDivider(color = Hairline)
+            NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
+                MainTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = state.currentTab == tab,
+                        onClick = { state.currentTab = tab },
+                        icon = { TabIcon(tab, state.currentTab == tab) },
+                        label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Espresso, selectedTextColor = Espresso,
+                            indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
+                        ),
+                    )
+                }
             }
         }
     }
