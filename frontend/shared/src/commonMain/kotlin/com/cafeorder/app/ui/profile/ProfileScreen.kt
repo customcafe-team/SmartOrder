@@ -32,6 +32,7 @@ import kotlin.math.sin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
+import com.cafeorder.app.ui.auth.AuthScreen
 import com.cafeorder.app.ui.components.FakeBarcode
 
 /** 와이어프레임 5: 사람 탭 - 이름/등급/설정, 구분선, 멤버십 바코드(클릭 시 확대) */
@@ -40,6 +41,12 @@ fun ProfileScreen(state: AppState) {
     val p = state.profile
     var showSettings by remember { mutableStateOf(false) }
     var showBarcode by remember { mutableStateOf(false) }
+    var showAuth by remember { mutableStateOf(false) }
+
+    if (showAuth) {
+        AuthScreen(onBack = { showAuth = false })
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(20.dp).background(Cream, RoundedCornerShape(8.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -64,6 +71,13 @@ fun ProfileScreen(state: AppState) {
             Text("멤버십 코드", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             FakeBarcode(p.membershipCode, Modifier.width(120.dp).height(32.dp))
         }
+        OutlinedButton(
+            onClick = { showAuth = true },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(8.dp),
+        ) { Text("로그인 / 회원가입") }
+        Text("현재 프로필은 시연용입니다.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 
     if (showSettings) {
