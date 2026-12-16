@@ -10,7 +10,26 @@ import com.cafeorder.app.model.*
  * Supabase용 Repository는 네트워크 호출을 위한 suspend API로 별도 구현한다.
  * 이 클래스의 더미 사용자/주문은 실제 인증 또는 서버 주문이 아니다.
  */
-class LocalCafeRepository(private val storage: CafeLocalStore? = null) {
+class LocalCafeRepository(
+    private val storage: CafeLocalStore? = null,
+    private val accountScoped: Boolean = false,
+    private val accountId: String? = null,
+) {
+    val canUseMemberFeatures: Boolean get() = !accountScoped || accountId != null
+
+    companion object {
+        /** Never adopt old shared personal data into a real account. */
+        fun forAccount(storage: CafeLocalStore, userId: String?): LocalCafeRepository {
+            val prefix = if (userId == null) "guest" else "account.${userId.length}:$userId"
+            val scoped = object : CafeLocalStore {
+                private fun scopedKey(key: String) = if (key == "branch") key else "$prefix.$key"
+                override fun read(key: String): String? = storage.read(scopedKey(key))
+                override fun write(key: String, value: String) = storage.write(scopedKey(key), value)
+            }
+            return LocalCafeRepository(scoped, accountScoped = true, accountId = userId)
+        }
+    }
+
     fun loadBranches(): List<Branch> = FakeData.branches
     fun loadCategories(): List<MenuCategory> = FakeData.categories.filterNot { it.id == "all" }
     fun loadMenus(): List<MenuItem> = FakeData.menus
@@ -22,7 +41,9 @@ class LocalCafeRepository(private val storage: CafeLocalStore? = null) {
         storage?.write("branch", branch?.id.orEmpty())
     }
 
-    fun loadProfile(): UserProfile = FakeData.me.copy(
+    fun loadProfile(): UserProfile = (if (accountScoped) {
+        UserProfile(id = accountId.orEmpty(), name = "", grade = "", membershipCode = "")
+    } else FakeData.me).copy(
         showBarcodeOnLaunch = storage?.read("barcode_on_launch") == "true",
     )
 
@@ -31,20 +52,24 @@ class LocalCafeRepository(private val storage: CafeLocalStore? = null) {
     }
 
     fun loadFavoriteMenuIds(menus: List<MenuItem>): List<String> {
+        if (!canUseMemberFeatures) return emptyList()
         val saved = storage?.read("favorite_menus").orEmpty().split(',').toSet()
         return menus.filter { it.id in saved }.map { it.id }
     }
 
     fun saveFavoriteMenuIds(ids: List<String>) {
+        if (!canUseMemberFeatures) return
         storage?.write("favorite_menus", ids.joinToString(","))
     }
 
     fun loadFavoriteBranchIds(branches: List<Branch>): List<String> {
+        if (!canUseMemberFeatures) return emptyList()
         val saved = storage?.read("favorite_branches").orEmpty().split(',').toSet()
         return branches.filter { it.id in saved }.map { it.id }
     }
 
     fun saveFavoriteBranchIds(ids: List<String>) {
+        if (!canUseMemberFeatures) return
         storage?.write("favorite_branches", ids.joinToString(","))
     }
 
@@ -64,7 +89,7 @@ class LocalCafeRepository(private val storage: CafeLocalStore? = null) {
     }
 
     // 기존 데모 그룹 상태/단일 메뉴 선택만 복원한다. 신규 회차 필드는 아직 저장하지 않는다.
-    fun loadGroups(menus: List<MenuItem>): List<Group> = FakeData.groups.map { group ->
+    fun loadGroups(menus: List<MenuItem>): List<Group> = if (accountScoped) emptyList() else FakeData.groups.map { group ->
         val saved = storage?.read("group.${group.id}") ?: return@map group
         val parts = saved.split('|', limit = 2)
         val status = GroupOrderStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
@@ -79,6 +104,7 @@ class LocalCafeRepository(private val storage: CafeLocalStore? = null) {
     }
 
     fun saveGroup(group: Group) {
+        if (accountScoped) return
         val picks = group.selections.entries.joinToString(",") { "${it.key}:${it.value.id}" }
         storage?.write("group.${group.id}", "${group.status.name}|$picks")
     }

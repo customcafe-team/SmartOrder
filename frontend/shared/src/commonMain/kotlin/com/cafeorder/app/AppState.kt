@@ -23,6 +23,8 @@ enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
  * 실제 서버 연동 시 비동기 로딩/오류 상태와 서버 검증을 추가해야 한다.
  */
 class AppState(private val repository: LocalCafeRepository = LocalCafeRepository()) {
+    val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
+
     // ---- 화면 상태 ----
     var currentTab by mutableStateOf(MainTab.MENU)
     var menuQuery by mutableStateOf("")
@@ -94,11 +96,13 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
     fun isBranchFavorite(id: String) = id in favoriteBranchIds
 
     fun toggleMenuFavorite(id: String) {
+        if (!canUseMemberFeatures) return
         if (!favoriteMenuIds.remove(id) && menus.any { it.id == id }) favoriteMenuIds.add(id)
         repository.saveFavoriteMenuIds(favoriteMenuIds)
     }
 
     fun toggleBranchFavorite(id: String) {
+        if (!canUseMemberFeatures) return
         if (!favoriteBranchIds.remove(id) && branches.any { it.id == id }) favoriteBranchIds.add(id)
         repository.saveFavoriteBranchIds(favoriteBranchIds)
     }

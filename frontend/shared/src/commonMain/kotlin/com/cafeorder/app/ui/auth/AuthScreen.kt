@@ -23,46 +23,79 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.repository.CafeAuthRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-/** 인증 화면 초안. 실제 로그인/가입은 Supabase 연결 후 구현한다. */
+/** Email/password authentication using the real Supabase Auth session. */
 @Composable
-fun AuthScreen(onBack: () -> Unit) {
+fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: () -> Unit) {
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var email by remember { mutableStateOf("") }
     // 비밀번호는 rememberSaveable이나 로컬 저장소에 넣지 않는다.
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val isSignUp = mode == AuthMode.SIGN_UP
     val errors = if (submitted) validateAuthForm(mode, email, password, confirmation) else AuthErrors()
 
     fun submit() {
+        if (busy) return
         submitted = true
-        notice = false
-        if (validateAuthForm(mode, email, password, confirmation).isValid) {
-            // TODO: Supabase Auth 호출 및 응답 처리. 현재는 인증 성공으로 처리하지 않는다.
-            focus.clearFocus()
-            password = ""
-            confirmation = ""
-            submitted = false
-            notice = true
+        notice = null
+        failed = false
+        if (!validateAuthForm(mode, email, password, confirmation).isValid) return
+        focus.clearFocus()
+        val address = email.trim()
+        val secret = password
+        val signingUp = isSignUp
+        busy = true
+        scope.launch {
+            try {
+                if (signingUp) {
+                    if (auth.signUp(address, secret)) onAuthenticated()
+                    else {
+                        mode = AuthMode.LOGIN
+                        notice = "가입 요청이 처리되었습니다. 인증 메일을 확인한 뒤 로그인해 주세요. 이미 가입했다면 로그인해 주세요."
+                    }
+                } else {
+                    auth.signIn(address, secret)
+                    onAuthenticated()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+                notice = if (signingUp) "회원가입을 완료하지 못했습니다. 이메일, 비밀번호 조건과 인터넷 연결을 확인해 주세요."
+                    else "로그인하지 못했습니다. 이메일, 비밀번호, 이메일 인증 여부와 인터넷 연결을 확인해 주세요."
+            } finally {
+                password = ""
+                confirmation = ""
+                submitted = false
+                busy = false
+            }
         }
     }
 
     fun switchMode() {
+        if (busy) return
         mode = if (isSignUp) AuthMode.LOGIN else AuthMode.SIGN_UP
         focus.clearFocus()
         password = ""
         confirmation = ""
         submitted = false
-        notice = false
+        notice = null
+        failed = false
     }
 
     Column(Modifier.fillMaxSize().background(Paper).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "뒤로" }) {
+            IconButton(onClick = onBack, enabled = !busy, modifier = Modifier.semantics { contentDescription = "뒤로" }) {
                 Text("‹", fontSize = 30.sp, color = Espresso)
             }
         }
@@ -80,14 +113,16 @@ fun AuthScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             AuthField(
                 value = email,
-                onValueChange = { email = it; notice = false },
+                onValueChange = { email = it; notice = null },
+                enabled = !busy,
                 label = "이메일",
                 error = errors.email,
                 keyboardType = KeyboardType.Email,
             )
             AuthField(
                 value = password,
-                onValueChange = { password = it; notice = false },
+                onValueChange = { password = it; notice = null },
+                enabled = !busy,
                 label = "비밀번호",
                 error = errors.password,
                 keyboardType = KeyboardType.Password,
@@ -98,7 +133,8 @@ fun AuthScreen(onBack: () -> Unit) {
             if (isSignUp) {
                 AuthField(
                     value = confirmation,
-                    onValueChange = { confirmation = it; notice = false },
+                    onValueChange = { confirmation = it; notice = null },
+                    enabled = !busy,
                     label = "비밀번호 확인",
                     error = errors.confirmation,
                     keyboardType = KeyboardType.Password,
@@ -106,25 +142,26 @@ fun AuthScreen(onBack: () -> Unit) {
                     last = true,
                     onDone = ::submit,
                 )
-                Text("비밀번호는 8자 이상 입력해 주세요.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text("비밀번호는 ${SIGN_UP_MIN_PASSWORD_LENGTH}자 이상 입력해 주세요.", style = MaterialTheme.typography.bodySmall, color = Muted)
             }
-            Button(onClick = ::submit, modifier = Modifier.fillMaxWidth().height(52.dp),
+            Button(onClick = ::submit, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(8.dp)) {
-                Text(if (isSignUp) "회원가입" else "로그인")
+                if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                else Text(if (isSignUp) "회원가입" else "로그인")
             }
-            if (notice) {
-                Text("입력값 확인 완료. 실제 인증은 Supabase 연동 후 가능합니다.",
+            notice?.let { message ->
+                Text(message,
                     modifier = Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(8.dp)).padding(12.dp),
-                    color = Espresso, style = MaterialTheme.typography.bodySmall)
+                    color = if (failed) MaterialTheme.colorScheme.error else Espresso, style = MaterialTheme.typography.bodySmall)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(if (isSignUp) "이미 회원이신가요?" else "아직 회원이 아니신가요?",
                     color = Muted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = ::switchMode) { Text(if (isSignUp) "로그인" else "회원가입") }
+                TextButton(onClick = ::switchMode, enabled = !busy) { Text(if (isSignUp) "로그인" else "회원가입") }
             }
             HorizontalDivider(color = Hairline)
-            Text("현재는 화면 및 입력 검사 단계입니다. 계정은 생성되지 않으며 비밀번호는 저장하지 않습니다.",
+            Text("비밀번호는 앱의 로컬 데이터 저장소에 저장하지 않습니다.",
                 color = Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -137,6 +174,7 @@ private fun AuthField(
     label: String,
     error: String?,
     keyboardType: KeyboardType,
+    enabled: Boolean = true,
     secret: Boolean = false,
     last: Boolean = false,
     onDone: () -> Unit = {},
@@ -145,6 +183,7 @@ private fun AuthField(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TextField(
             value = value,
+            enabled = enabled,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(label) },

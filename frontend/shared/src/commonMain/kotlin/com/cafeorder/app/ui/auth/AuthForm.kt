@@ -2,6 +2,9 @@ package com.cafeorder.app.ui.auth
 
 internal enum class AuthMode { LOGIN, SIGN_UP }
 
+// Match the current Supabase Email provider minimum password length.
+internal const val SIGN_UP_MIN_PASSWORD_LENGTH = 6
+
 internal data class AuthErrors(
     val email: String? = null,
     val password: String? = null,
@@ -25,7 +28,7 @@ internal fun validateAuthForm(
     }
     val passwordError = when {
         password.isBlank() -> "비밀번호를 입력해 주세요."
-        mode == AuthMode.SIGN_UP && password.length < 8 -> "비밀번호는 8자 이상 입력해 주세요."
+        mode == AuthMode.SIGN_UP && password.length < SIGN_UP_MIN_PASSWORD_LENGTH -> "비밀번호는 ${SIGN_UP_MIN_PASSWORD_LENGTH}자 이상 입력해 주세요."
         else -> null
     }
     val confirmationError = when {

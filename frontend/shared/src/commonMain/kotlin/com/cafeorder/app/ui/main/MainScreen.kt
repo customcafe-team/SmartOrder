@@ -14,6 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.MainTab
+import com.cafeorder.app.repository.CafeAuthRepository
+import com.cafeorder.app.repository.AccountProfile
+import com.cafeorder.app.ui.profile.MemberAccessScreen
+import io.github.jan.supabase.auth.status.SessionStatus
 import com.cafeorder.app.ui.group.GroupListScreen
 import com.cafeorder.app.ui.menu.MenuScreen
 import com.cafeorder.app.ui.profile.ProfileScreen
@@ -24,17 +28,26 @@ import com.cafeorder.app.ui.menu.MenuDetailScreen
 @Composable
 fun MainScreen(
     state: AppState,
+    auth: CafeAuthRepository?,
+    sessionStatus: SessionStatus?,
     onOpenCart: () -> Unit,
     onOpenGroup: (String) -> Unit,
     onChangeBranch: () -> Unit,
+    accountProfile: AccountProfile?,
+    profileLoading: Boolean,
+    profileError: Boolean,
+    onLoginRequired: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
+    val signedIn = state.canUseMemberFeatures && (sessionStatus as? SessionStatus.Authenticated)?.session?.user != null
+    val initializing = sessionStatus == SessionStatus.Initializing
     Column(Modifier.fillMaxSize()) {
         val menu = state.menuDetail
         if (menu != null) {
             MenuDetailScreen(
                 menu = menu,
                 isFavorite = state.isMenuFavorite(menu.id),
-                onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                 onBack = { state.menuDetail = null },
                 onConfirm = { options, quantity ->
                     state.addConfiguredToCart(menu, options, quantity).also { success ->
@@ -45,10 +58,13 @@ fun MainScreen(
         } else {
             Box(Modifier.weight(1f)) {
                 when (state.currentTab) {
-                    MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch)
-                    MainTab.STORE -> StoreScreen(state, onChangeBranch)
-                    MainTab.GROUP -> GroupListScreen(state, onOpenGroup)
-                    MainTab.MY -> ProfileScreen(state)
+                    MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired)
+                    MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
+                        else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
+                    MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
+                        else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
+                    MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
+                        profileLoading, profileError, onLoginRequired, onOpenSettings)
                 }
             }
             HorizontalDivider(color = Hairline)

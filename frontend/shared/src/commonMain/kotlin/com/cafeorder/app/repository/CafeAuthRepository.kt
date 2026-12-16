@@ -1,0 +1,57 @@
+package com.cafeorder.app.repository
+
+import com.cafeorder.app.data.remote.CafeSupabaseConfig
+import com.cafeorder.app.data.remote.createCafeSupabaseClient
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AccountProfile(val id: String, val name: String? = null, val grade: String? = null)
+
+/** Remote authentication only. Never store a password or a synthetic logged-in flag. */
+class CafeAuthRepository private constructor(private val client: SupabaseClient) {
+    val sessionStatus get() = client.auth.sessionStatus
+
+    suspend fun signIn(address: String, secret: String) {
+        client.auth.signInWith(Email) {
+            email = address
+            password = secret
+        }
+        check(client.auth.currentSessionOrNull() != null)
+    }
+
+    /** False means no session was issued (for example, email confirmation is required). */
+    suspend fun signUp(address: String, secret: String): Boolean {
+        client.auth.signUpWith(Email) {
+            email = address
+            password = secret
+        }
+        return client.auth.currentSessionOrNull() != null
+    }
+
+    /** Read only the signed-in user's profile. The server must also enforce RLS. */
+    suspend fun loadOwnProfile(userId: String): AccountProfile? {
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        return client.from("profiles").select(columns = Columns.list("id", "name", "grade")) {
+            filter { eq("id", userId) }
+        }.decodeList<AccountProfile>().singleOrNull()
+    }
+
+    suspend fun signOut() {
+        client.auth.signOut()
+    }
+
+    companion object {
+        // Keep one client across recomposition and Activity recreation.
+        val instance: CafeAuthRepository? by lazy {
+            val url = CafeSupabaseConfig.projectUrl
+            val key = CafeSupabaseConfig.publishableKey
+            if (url.isBlank() || key.isBlank()) null
+            else CafeAuthRepository(createCafeSupabaseClient(url, key))
+        }
+    }
+}

@@ -43,6 +43,7 @@ fun BranchSelectScreen(
     onSelected: () -> Unit,
     onBack: (() -> Unit)?,
     onOpenFavorites: () -> Unit,
+    onLoginRequired: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -153,7 +154,7 @@ fun BranchSelectScreen(
                                 Text(result.name, color = Espresso, fontWeight = FontWeight.SemiBold)
                                 Text(result.address, color = Muted, style = MaterialTheme.typography.bodySmall)
                             }
-                            FavoriteButton(state.isBranchFavorite(result.id), { state.toggleBranchFavorite(result.id) }, result.name)
+                            FavoriteButton(state.isBranchFavorite(result.id), { if (state.canUseMemberFeatures) state.toggleBranchFavorite(result.id) else onLoginRequired() }, result.name)
                             Text(if (isSelected) "✓" else "›", color = Walnut, fontSize = 20.sp,
                                 modifier = Modifier.padding(horizontal = 4.dp))
                         }
@@ -180,7 +181,7 @@ fun BranchSelectScreen(
                                     Text(branch.name, style = MaterialTheme.typography.titleLarge, color = Espresso)
                                     Text(branch.address, style = MaterialTheme.typography.bodySmall, color = Muted)
                                 }
-                                FavoriteButton(state.isBranchFavorite(branch.id), { state.toggleBranchFavorite(branch.id) }, branch.name)
+                                FavoriteButton(state.isBranchFavorite(branch.id), { if (state.canUseMemberFeatures) state.toggleBranchFavorite(branch.id) else onLoginRequired() }, branch.name)
                             }
                             Button(onClick = { state.selectedBranch = branch; onSelected() },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),

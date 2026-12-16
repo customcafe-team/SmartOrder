@@ -4,12 +4,10 @@ import com.cafeorder.app.ui.components.HaruAsset
 import com.cafeorder.app.ui.components.HaruImage
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -17,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,22 +30,26 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.cafeorder.app.AppState
-import com.cafeorder.app.ui.auth.AuthScreen
+import com.cafeorder.app.repository.CafeAuthRepository
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.ui.components.FakeBarcode
 
 /** 와이어프레임 5: 사람 탭 - 이름/등급/설정, 구분선, 멤버십 바코드(클릭 시 확대) */
 @Composable
-fun ProfileScreen(state: AppState) {
-    val p = state.profile
-    var showSettings by remember { mutableStateOf(false) }
-    var showBarcode by remember { mutableStateOf(false) }
-    var showAuth by remember { mutableStateOf(false) }
+fun ProfileScreen(
+    auth: CafeAuthRepository?, sessionStatus: SessionStatus?,
+    accountProfile: AccountProfile?, profileLoading: Boolean, profileError: Boolean,
+    onLoginRequired: () -> Unit, onOpenSettings: () -> Unit,
+) {
 
-    if (showAuth) {
-        AuthScreen(onBack = { showAuth = false })
-        return
-    }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val signedIn = sessionStatus as? SessionStatus.Authenticated
+    val initializing = sessionStatus == SessionStatus.Initializing
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(20.dp).background(Cream, RoundedCornerShape(8.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -57,46 +60,48 @@ fun ProfileScreen(state: AppState) {
                 contentScale = ContentScale.Fit,
             )
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("등급 ${p.grade}", color = Muted)
+                val displayName = if (signedIn?.session?.user == null) "하루커피 회원"
+                    else accountProfile?.takeIf { it.id == signedIn.session.user?.id }?.name?.takeIf { it.isNotBlank() } ?: when {
+                        profileLoading -> "이름 확인 중"
+                        profileError -> "이름을 불러올 수 없어요"
+                        else -> "이름 미등록 또는 조회 제한"
+                    }
+                Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (initializing) "로그인 상태 확인 중" else if (signedIn != null) "로그인됨" else "로그인이 필요해요", color = Muted)
             }
-            SettingsIconButton { showSettings = true }
+            SettingsIconButton(onOpenSettings)
         }
         HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = Hairline)
-        Row(
-            Modifier.fillMaxWidth().padding(20.dp).border(1.dp, Hairline, RoundedCornerShape(8.dp))
-                .clickable { showBarcode = true }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("멤버십 코드", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            FakeBarcode(p.membershipCode, Modifier.width(120.dp).height(32.dp))
-        }
+        Text("멤버십 정보는 프로필 DB 연동 후 표시됩니다.", Modifier.padding(20.dp), color = Muted)
         OutlinedButton(
-            onClick = { showAuth = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            shape = RoundedCornerShape(8.dp),
-        ) { Text("로그인 / 회원가입") }
-        Text("현재 프로필은 시연용입니다.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("설정") },
-            shape = RoundedCornerShape(12.dp), containerColor = Paper,
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("앱 시작 시 멤버십 바코드 표시", Modifier.weight(1f))
-                    Switch(checked = p.showBarcodeOnLaunch, onCheckedChange = { state.setShowBarcodeOnLaunch(it) })
+            enabled = auth != null && !initializing && !busy,
+            onClick = {
+                notice = null
+                if (signedIn == null) onLoginRequired()
+                else if (auth != null && !busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            auth.signOut()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            notice = "로그아웃 처리 중 문제가 발생했습니다. 로그인 상태를 확인해 주세요."
+                        } finally {
+                            busy = false
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("닫기") } },
-        )
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(8.dp),
+        ) { Text(if (busy) "처리 중…" else if (signedIn != null) "로그아웃" else "로그인 / 회원가입") }
+        if (auth == null) Text("Supabase 연결 설정이 필요합니다.", Modifier.padding(20.dp), color = Muted)
+        notice?.let { Text(it, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error) }
+        Text("인증 및 기본 프로필은 서버와 연결됩니다. 찜은 아직 기기 내에 저장되며 그룹·주문 데이터는 연동 예정입니다.",
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Muted, style = MaterialTheme.typography.bodySmall)
     }
-    if (showBarcode) {
-        MembershipBarcodeDialog(p.membershipCode, onDismiss = { showBarcode = false })
-    }
+
 }
 
 /** 마이페이지 및 앱 시작 시 공통으로 사용하는 확대 바코드. */
