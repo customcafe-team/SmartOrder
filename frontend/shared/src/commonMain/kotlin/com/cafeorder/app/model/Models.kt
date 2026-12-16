@@ -17,6 +17,8 @@ data class MenuItem(
     val name: String,
     val price: Int,
     val description: String = "",
+    val imageUrl: String? = null,
+    val storeId: String? = null,
 )
 
 data class CartItem(val menu: MenuItem, val quantity: Int = 1)

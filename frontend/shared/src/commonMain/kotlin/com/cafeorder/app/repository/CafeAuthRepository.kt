@@ -1,5 +1,7 @@
 package com.cafeorder.app.repository
 
+import com.cafeorder.app.data.MenuRepository
+import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.data.remote.createCafeSupabaseClient
 import io.github.jan.supabase.SupabaseClient
@@ -40,6 +42,8 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
             filter { eq("id", userId) }
         }.decodeList<AccountProfile>().singleOrNull()
     }
+
+    suspend fun loadMenus(): List<MenuItem> = MenuRepository(client).fetchMenus()
 
     suspend fun signOut() {
         client.auth.signOut()

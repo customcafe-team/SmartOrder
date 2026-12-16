@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.data.branchesByDistance
 import com.cafeorder.app.model.*
+import kotlinx.coroutines.CancellationException
 
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
@@ -22,7 +23,10 @@ enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
  * 데이터 조회 및 기기 저장은 LocalCafeRepository에 위임한다.
  * 실제 서버 연동 시 비동기 로딩/오류 상태와 서버 검증을 추가해야 한다.
  */
-class AppState(private val repository: LocalCafeRepository = LocalCafeRepository()) {
+class AppState(
+    private val repository: LocalCafeRepository = LocalCafeRepository(),
+    private val fetchRemoteMenus: (suspend () -> List<MenuItem>)? = null,
+) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
     // ---- 화면 상태 ----
@@ -32,7 +36,39 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
     // ---- 데이터 ----
     val branches = repository.loadBranches()
     val categories = repository.loadCategories()
-    val menus = repository.loadMenus()
+    var menus by mutableStateOf(if (fetchRemoteMenus == null) repository.loadMenus() else emptyList())
+        private set
+    var isLoadingMenus by mutableStateOf(fetchRemoteMenus != null)
+        private set
+    var menuLoadError by mutableStateOf<String?>(null)
+        private set
+    private var menuCatalogLoaded = fetchRemoteMenus == null
+    private var menuRequestRunning = false
+
+    suspend fun loadMenus() {
+        val fetch = fetchRemoteMenus ?: return
+        if (menuRequestRunning) return
+        menuRequestRunning = true
+        isLoadingMenus = true
+        menuLoadError = null
+        try {
+            val fetched = fetch()
+            menus = fetched
+            favoriteMenuIds.clear()
+            favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(fetched))
+            cart.clear()
+            cart.addAll(repository.loadCart(fetched))
+            menuDetail = menuDetail?.let { old -> fetched.firstOrNull { it.id == old.id } }
+            menuCatalogLoaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            menuLoadError = "메뉴를 불러오지 못했어요. 다시 시도해 주세요."
+        } finally {
+            menuRequestRunning = false
+            isLoadingMenus = false
+        }
+    }
     var selectedCategoryId by mutableStateOf(categories.first().id)
     private var branchSelection by mutableStateOf(repository.loadSelectedBranch(branches))
     private var manuallySelectedBranch = false
@@ -74,7 +110,8 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
 
     val filteredMenus: List<MenuItem>
         get() = menus.filter {
-            it.categoryId == selectedCategoryId &&
+            (it.storeId == null || it.storeId == selectedBranch?.id) &&
+                it.categoryId == selectedCategoryId &&
                 it.name.contains(menuQuery.trim(), ignoreCase = true)
         }
 
@@ -96,7 +133,7 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
     fun isBranchFavorite(id: String) = id in favoriteBranchIds
 
     fun toggleMenuFavorite(id: String) {
-        if (!canUseMemberFeatures) return
+        if (!canUseMemberFeatures || !menuCatalogLoaded || isLoadingMenus) return
         if (!favoriteMenuIds.remove(id) && menus.any { it.id == id }) favoriteMenuIds.add(id)
         repository.saveFavoriteMenuIds(favoriteMenuIds)
     }
@@ -116,6 +153,7 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
     }
 
     fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
+        if (!menuCatalogLoaded || isLoadingMenus || menus.none { it.id == menu.id }) return false
         if (!validMenuOptions(menu, options) || quantity !in 1..MAX_CART_QUANTITY) return false
         val line = ConfiguredCartItem(menu, options, quantity)
         val i = cart.indexOfFirst { it.key == line.key }
@@ -149,7 +187,7 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
     }
 
     private fun saveCart() {
-        repository.saveCart(cart)
+        if (menuCatalogLoaded && !isLoadingMenus) repository.saveCart(cart)
     }
 
     // ---- 그룹별 닉네임 (현재는 로컬 Repository 사용) ----
@@ -212,7 +250,7 @@ class AppState(private val repository: LocalCafeRepository = LocalCafeRepository
 
     /** 개발 중 혼자 테스트용: 다른 팀원 메뉴를 임의로 채움 */
     fun debugFillOthers(groupId: String) = updateGroup(groupId) { g ->
-        if (g.status != GroupOrderStatus.COLLECTING) g
+        if (g.status != GroupOrderStatus.COLLECTING || menus.isEmpty()) g
         else g.copy(
             selections = g.selections + g.members.filter { it.id != profile.id }
                 .mapIndexed { idx, m -> m.id to menus[idx % menus.size] }

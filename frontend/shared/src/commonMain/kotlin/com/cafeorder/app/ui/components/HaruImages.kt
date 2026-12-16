@@ -6,7 +6,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.painterResource
-import smartorder.shared.generated.resources.*
+import com.cafeorder.app.shared.generated.resources.*
 
 /** Shared, bundled brand assets; no network or platform-specific image loader. */
 enum class HaruAsset {

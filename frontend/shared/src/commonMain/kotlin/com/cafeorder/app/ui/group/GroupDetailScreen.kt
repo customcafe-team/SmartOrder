@@ -95,13 +95,9 @@ fun GroupDetailScreen(state: AppState, groupId: String, onBack: () -> Unit) {
                                 Button(onClick = { state.submitGroupOrder(group.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
                                     Text("한번에 주문하기 (${group.selections.size}/${group.members.size}명 선택)")
                                 }
-                            GroupOrderStatus.CANCELLED ->
-                                Text("종료된 그룹입니다.", color = Muted)
-                        }
-                    }
-                    if (group.status == GroupOrderStatus.COLLECTING) {
-                        OutlinedButton(onClick = { state.debugFillOthers(group.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
-                            Text("(개발용) 다른 팀원 메뉴 자동 채우기")
+                            GroupOrderStatus.CANCELLED -> {
+                                Text("종료된 그룹 주문입니다.", color = Muted)
+                            }
                         }
                     }
                 }

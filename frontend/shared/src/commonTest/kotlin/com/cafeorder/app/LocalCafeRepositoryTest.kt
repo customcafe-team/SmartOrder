@@ -18,9 +18,9 @@ class LocalCafeRepositoryTest {
     @Test
     fun existingStorageIsStillReadable() {
         val store = MemoryStore(mapOf(
-            "branch" to "b2",
+            "branch" to "store-myeongdong",
             "favorite_menus" to "m3,missing,m1",
-            "favorite_branches" to "b3",
+            "favorite_branches" to "store-chuncheon",
             "cart" to "m1:2,m3:1:ICE:LARGE:1",
             "barcode_on_launch" to "true",
             "group.g1" to "COLLECTING|me:m1,u2:m3,missing:m2",
@@ -28,9 +28,9 @@ class LocalCafeRepositoryTest {
             "group_nickname.2:g2.me" to "동아리 닉네임",
         ))
         val state = AppState(LocalCafeRepository(store))
-        assertEquals("b2", state.selectedBranch?.id)
+        assertEquals("store-myeongdong", state.selectedBranch?.id)
         assertEquals(listOf("m1", "m3"), state.favoriteMenus.map { it.id })
-        assertEquals(listOf("b3"), state.favoriteBranches.map { it.id })
+        assertEquals(listOf("store-chuncheon"), state.favoriteBranches.map { it.id })
         assertEquals(3, state.cartCount)
         assertEquals(15000, state.cartTotal)
         assertTrue(state.profile.showBarcodeOnLaunch)
@@ -97,7 +97,7 @@ class LocalCafeRepositoryTest {
     }
     @Test
     fun realAccountsDoNotSharePersonalLocalData() {
-        val store = MemoryStore(mapOf("favorite_branches" to "b1", "favorite_menus" to "m1"))
+        val store = MemoryStore(mapOf("favorite_branches" to "store-hallym", "favorite_menus" to "m1"))
         val a = AppState(LocalCafeRepository.forAccount(store, "user-a"))
         val b = AppState(LocalCafeRepository.forAccount(store, "user-b"))
         val guest = AppState(LocalCafeRepository.forAccount(store, null))
@@ -129,6 +129,6 @@ class LocalCafeRepositoryTest {
         assertEquals(1, restored.cartCount)
         assertTrue(restored.profile.showBarcodeOnLaunch)
         assertTrue(AppState(LocalCafeRepository.forAccount(store, null)).favoriteBranches.isEmpty())
-        assertEquals("b1", store.values["favorite_branches"])
+        assertEquals("store-hallym", store.values["favorite_branches"])
     }
 }

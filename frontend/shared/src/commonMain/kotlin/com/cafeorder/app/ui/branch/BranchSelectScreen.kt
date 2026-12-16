@@ -165,7 +165,7 @@ fun BranchSelectScreen(
         } else {
             // 개별 지점 사진이 아직 없어 제공된 브랜드 사진을 시연용으로 매핑한다.
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                HaruImage(if (branch?.id == "b2") HaruAsset.STOREFRONT else HaruAsset.INTERIOR,
+                HaruImage(if (branch?.id == "store-myeongdong") HaruAsset.STOREFRONT else HaruAsset.INTERIOR,
                     Modifier.matchParentSize(), contentDescription = "하루커피 대표 이미지")
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Transparent, Espresso.copy(alpha = .45f)),

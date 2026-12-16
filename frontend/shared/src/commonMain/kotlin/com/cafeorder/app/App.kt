@@ -38,7 +38,12 @@ fun App() {
         val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
         val userId = user?.id
         val state = remember(storage, userId) {
-            AppState(LocalCafeRepository.forAccount(storage, userId)).apply { currentTab = MainTab.MY }
+            AppState(LocalCafeRepository.forAccount(storage, userId), fetchRemoteMenus = {
+                checkNotNull(auth) { "Supabase configuration missing" }.loadMenus()
+            }).apply { currentTab = MainTab.MY }
+        }
+        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing) {
+            if (sessionStatus != SessionStatus.Initializing) state.loadMenus()
         }
         var profile by remember(userId) { mutableStateOf<AccountProfile?>(null) }
         var profileLoading by remember(userId) { mutableStateOf(userId != null) }
