@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.model.GroupOrderStatus
+import com.cafeorder.app.model.groupNicknameError
 import com.cafeorder.app.ui.components.MenuRow
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.toWon
@@ -33,6 +34,38 @@ fun GroupDetailScreen(state: AppState, groupId: String, onBack: () -> Unit) {
     }
     val isLeader = state.isLeader(group)
     val myPick = group.selections[state.profile.id]
+    val myMember = group.members.firstOrNull { it.id == state.profile.id }
+    var editingNickname by remember(groupId) { mutableStateOf(false) }
+    var nicknameDraft by remember(groupId) { mutableStateOf("") }
+
+    if (editingNickname && myMember != null) {
+        val error = groupNicknameError(nicknameDraft)
+        AlertDialog(
+            onDismissRequest = { editingNickname = false },
+            title = { Text("그룹 닉네임 변경") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("이 그룹에서만 사용할 이름이에요.", color = Muted)
+                    OutlinedTextField(
+                        value = nicknameDraft,
+                        onValueChange = { nicknameDraft = it },
+                        label = { Text("닉네임") },
+                        singleLine = true,
+                        isError = error != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (state.setGroupNickname(groupId, nicknameDraft)) editingNickname = false
+                }, enabled = error == null) { Text("저장") }
+            },
+            dismissButton = { TextButton(onClick = { editingNickname = false }) { Text("취소") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(group.name, onBack)
@@ -41,6 +74,16 @@ fun GroupDetailScreen(state: AppState, groupId: String, onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(20.dp).background(Cream, RoundedCornerShape(8.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${group.status.label}", style = MaterialTheme.typography.titleLarge, color = Espresso)
                     Text(if (isLeader) "내 역할: 팀장" else "내 역할: 팀원", color = Muted)
+                    if (myMember != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("내 닉네임: ${state.groupNickname(groupId) ?: myMember.name}",
+                                modifier = Modifier.weight(1f), color = Espresso)
+                            TextButton(onClick = {
+                                nicknameDraft = state.groupNickname(groupId) ?: myMember.name
+                                editingNickname = true
+                            }) { Text("변경") }
+                        }
+                    }
 
                     if (isLeader) {
                         when (group.status) {
@@ -69,7 +112,8 @@ fun GroupDetailScreen(state: AppState, groupId: String, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
                     .border(1.dp, Hairline, RoundedCornerShape(8.dp)).padding(14.dp)) {
                     Text(
-                        m.name + if (m.id == group.leaderId) " (팀장)" else "",
+                        (if (m.id == state.profile.id) state.groupNickname(groupId) ?: m.name else m.name) +
+                            if (m.id == group.leaderId) " (팀장)" else "",
                         Modifier.weight(1f),
                     )
                     Text(pick?.name ?: "미선택", color = if (pick == null) Muted else Espresso)
