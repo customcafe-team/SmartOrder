@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -5,7 +6,38 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
-    kotlin("plugin.serialization") version libs.versions.kotlin.get()
+    alias(libs.plugins.kotlinSerialization)
+}
+
+
+// Only public client configuration is read from the git-ignored local.properties.
+val cafeLocalProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.reader()?.use { load(it) }
+}
+val cafeUrl = cafeLocalProperties.getProperty("cafe.supabase.url", "").trim()
+val cafeKey = cafeLocalProperties.getProperty("cafe.supabase.publishableKey", "").trim()
+require(cafeUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]+)?/?").matches(cafeUrl)) {
+    "Invalid cafe.supabase.url in local.properties"
+}
+require(cafeKey.isEmpty() || Regex("sb_publishable_[A-Za-z0-9_-]+").matches(cafeKey)) {
+    "Use only a Supabase publishable key in local.properties"
+}
+val cafeConfigDir = layout.buildDirectory.dir("generated/cafeSupabaseConfig")
+val generateCafeSupabaseConfig = tasks.register("generateCafeSupabaseConfig") {
+    inputs.property("projectUrl", cafeUrl)
+    inputs.property("publishableKey", cafeKey)
+    outputs.dir(cafeConfigDir)
+    doLast {
+        val output = outputs.files.singleFile.resolve("com/cafeorder/app/data/remote/CafeSupabaseConfig.kt")
+        output.parentFile.mkdirs()
+        output.writeText("""
+            package com.cafeorder.app.data.remote
+            internal object CafeSupabaseConfig {
+                const val projectUrl = "${inputs.properties["projectUrl"]}"
+                const val publishableKey = "${inputs.properties["publishableKey"]}"
+            }
+        """.trimIndent() + "\n")
+    }
 }
 
 kotlin {
@@ -42,7 +74,19 @@ kotlin {
         }
     }
     sourceSets {
+        commonMain { kotlin.srcDir(generateCafeSupabaseConfig) }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.compose.uiToolingPreview)
+            implementation(libs.compose.uiTooling)
+        }
         commonMain.dependencies {
+            implementation(libs.supabase.auth)
+            implementation(libs.supabase.postgrest)
+            implementation(libs.supabase.realtime)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -51,18 +95,6 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
-            implementation("io.ktor:ktor-client-core:3.0.3")
-            implementation("io.ktor:ktor-client-content-negotiation:3.0.3")
-            implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.3")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-        }
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-            implementation("io.ktor:ktor-client-okhttp:3.0.3")
-        }
-        iosMain.dependencies {
-            implementation("io.ktor:ktor-client-darwin:3.0.3")
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

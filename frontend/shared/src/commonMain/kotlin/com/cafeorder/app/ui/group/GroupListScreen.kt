@@ -34,6 +34,9 @@ fun GroupListScreen(state: AppState, onOpenGroup: (String) -> Unit) {
                     Text("함께 고르고, 한 번에 주문해요.", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
             }
+            if (state.groups.isEmpty()) {
+                item { Text("그룹 목록은 서버 연동 후 표시됩니다.", color = Muted) }
+            }
             items(state.groups, key = { it.id }) { g ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Cream)

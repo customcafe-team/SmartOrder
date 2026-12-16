@@ -4,6 +4,8 @@ package com.cafeorder.app.navigation
 sealed interface Route {
     data object BranchSelect : Route
     data object Main : Route
+    data object Auth : Route
+    data object Settings : Route
     data object Cart : Route
     data class GroupDetail(val groupId: String) : Route
 }

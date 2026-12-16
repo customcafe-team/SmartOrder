@@ -1,0 +1,111 @@
+package com.cafeorder.app.repository
+
+import com.cafeorder.app.data.CafeLocalStore
+import com.cafeorder.app.data.FakeData
+import com.cafeorder.app.model.*
+
+/**
+ * 서버 연동 전 사용하는 로컬 데이터 계층.
+ * 화면 상태와 저장 키/직렬화 형식을 분리하되 기존 저장값은 그대로 호환한다.
+ * Supabase용 Repository는 네트워크 호출을 위한 suspend API로 별도 구현한다.
+ * 이 클래스의 더미 사용자/주문은 실제 인증 또는 서버 주문이 아니다.
+ */
+class LocalCafeRepository(
+    private val storage: CafeLocalStore? = null,
+    private val accountScoped: Boolean = false,
+    private val accountId: String? = null,
+) {
+    val canUseMemberFeatures: Boolean get() = !accountScoped || accountId != null
+
+    companion object {
+        /** Never adopt old shared personal data into a real account. */
+        fun forAccount(storage: CafeLocalStore, userId: String?): LocalCafeRepository {
+            val prefix = if (userId == null) "guest" else "account.${userId.length}:$userId"
+            val scoped = object : CafeLocalStore {
+                private fun scopedKey(key: String) = if (key == "branch") key else "$prefix.$key"
+                override fun read(key: String): String? = storage.read(scopedKey(key))
+                override fun write(key: String, value: String) = storage.write(scopedKey(key), value)
+            }
+            return LocalCafeRepository(scoped, accountScoped = true, accountId = userId)
+        }
+    }
+
+    fun loadBranches(): List<Branch> = FakeData.branches
+    fun loadCategories(): List<MenuCategory> = FakeData.categories.filterNot { it.id == "all" }
+    fun loadMenus(): List<MenuItem> = FakeData.menus
+
+    fun loadSelectedBranch(branches: List<Branch>): Branch? =
+        branches.firstOrNull { it.id == storage?.read("branch") } ?: branches.firstOrNull()
+
+    fun saveSelectedBranch(branch: Branch?) {
+        storage?.write("branch", branch?.id.orEmpty())
+    }
+
+    fun loadProfile(): UserProfile = (if (accountScoped) {
+        UserProfile(id = accountId.orEmpty(), name = "", grade = "", membershipCode = "")
+    } else FakeData.me).copy(
+        showBarcodeOnLaunch = storage?.read("barcode_on_launch") == "true",
+    )
+
+    fun saveShowBarcodeOnLaunch(value: Boolean) {
+        storage?.write("barcode_on_launch", value.toString())
+    }
+
+    fun loadFavoriteMenuIds(menus: List<MenuItem>): List<String> {
+        if (!canUseMemberFeatures) return emptyList()
+        val saved = storage?.read("favorite_menus").orEmpty().split(',').toSet()
+        return menus.filter { it.id in saved }.map { it.id }
+    }
+
+    fun saveFavoriteMenuIds(ids: List<String>) {
+        if (!canUseMemberFeatures) return
+        storage?.write("favorite_menus", ids.joinToString(","))
+    }
+
+    fun loadFavoriteBranchIds(branches: List<Branch>): List<String> {
+        if (!canUseMemberFeatures) return emptyList()
+        val saved = storage?.read("favorite_branches").orEmpty().split(',').toSet()
+        return branches.filter { it.id in saved }.map { it.id }
+    }
+
+    fun saveFavoriteBranchIds(ids: List<String>) {
+        if (!canUseMemberFeatures) return
+        storage?.write("favorite_branches", ids.joinToString(","))
+    }
+
+    // 이전 장바구니 포맷도 기본 옵션으로 복원한다.
+    fun loadCart(menus: List<MenuItem>): List<ConfiguredCartItem> =
+        decodeCart(storage?.read("cart").orEmpty(), menus)
+
+    fun saveCart(items: List<ConfiguredCartItem>) {
+        storage?.write("cart", encodeCart(items))
+    }
+
+    fun loadGroupNickname(groupId: String, userId: String): String? =
+        storage?.read(groupNicknameKey(groupId, userId))?.takeIf { groupNicknameError(it) == null }
+
+    fun saveGroupNickname(groupId: String, userId: String, nickname: String) {
+        storage?.write(groupNicknameKey(groupId, userId), nickname)
+    }
+
+    // 기존 데모 그룹 상태/단일 메뉴 선택만 복원한다. 신규 회차 필드는 아직 저장하지 않는다.
+    fun loadGroups(menus: List<MenuItem>): List<Group> = if (accountScoped) emptyList() else FakeData.groups.map { group ->
+        val saved = storage?.read("group.${group.id}") ?: return@map group
+        val parts = saved.split('|', limit = 2)
+        val status = GroupOrderStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
+            ?: return@map group
+        val selections = parts.getOrNull(1).orEmpty().split(',').mapNotNull { entry ->
+            val pair = entry.split(':', limit = 2)
+            val member = group.members.firstOrNull { it.id == pair.firstOrNull() }
+            val menu = menus.firstOrNull { it.id == pair.getOrNull(1) }
+            if (member != null && menu != null) member.id to menu else null
+        }.toMap()
+        group.copy(status = status, selections = selections)
+    }
+
+    fun saveGroup(group: Group) {
+        if (accountScoped) return
+        val picks = group.selections.entries.joinToString(",") { "${it.key}:${it.value.id}" }
+        storage?.write("group.${group.id}", "${group.status.name}|$picks")
+    }
+}

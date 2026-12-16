@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -38,7 +40,8 @@ import com.cafeorder.app.ui.components.MenuRow
 
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
 @Composable
-fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit) {
+fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit) {
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
@@ -65,6 +68,18 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (state.isLoadingMenus) {
+                item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", Modifier.padding(20.dp), color = Muted) }
+            } else if (state.menuLoadError != null) {
+                item(key = "menu-error") {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(state.menuLoadError.orEmpty(), color = Muted)
+                        TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+                    }
+                }
+            } else if (state.filteredMenus.isEmpty()) {
+                item(key = "menu-empty") { Text("표시할 메뉴가 없어요.", Modifier.padding(20.dp), color = Muted) }
+            }
             if (state.menuQuery.isBlank() && state.selectedCategoryId == state.categories.firstOrNull()?.id) {
                 item(key = "haru-seasonal-banner") {
                     HaruImage(
@@ -80,7 +95,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 MenuRow(
                     menu, actionLabel = "담기", onAction = { state.menuDetail = menu },
                     isFavorite = state.isMenuFavorite(menu.id),
-                    onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                    onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                     onOpenDetails = { state.menuDetail = menu },
                 )
             }

@@ -117,7 +117,7 @@ private fun MenuPlaceholderCanvas(
     Canvas(modifier.background(Cream)) {
         val w = size.width
         val h = size.height
-        if (categoryId == "dessert") {
+        if (categoryId == "dessert" || categoryId == "bakery") {
             val cake = Path().apply {
                 moveTo(w * .20f, h * .43f)
                 lineTo(w * .64f, h * .23f)
