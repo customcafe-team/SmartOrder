@@ -29,7 +29,6 @@ import com.cafeorder.app.ui.theme.*
 fun AuthScreen(onBack: () -> Unit) {
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var email by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
     // 비밀번호는 rememberSaveable이나 로컬 저장소에 넣지 않는다.
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -37,12 +36,12 @@ fun AuthScreen(onBack: () -> Unit) {
     var notice by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val isSignUp = mode == AuthMode.SIGN_UP
-    val errors = if (submitted) validateAuthForm(mode, email, password, confirmation, displayName) else AuthErrors()
+    val errors = if (submitted) validateAuthForm(mode, email, password, confirmation) else AuthErrors()
 
     fun submit() {
         submitted = true
         notice = false
-        if (validateAuthForm(mode, email, password, confirmation, displayName).isValid) {
+        if (validateAuthForm(mode, email, password, confirmation).isValid) {
             // TODO: Supabase Auth 호출 및 응답 처리. 현재는 인증 성공으로 처리하지 않는다.
             focus.clearFocus()
             password = ""
@@ -54,7 +53,6 @@ fun AuthScreen(onBack: () -> Unit) {
 
     fun switchMode() {
         mode = if (isSignUp) AuthMode.LOGIN else AuthMode.SIGN_UP
-        displayName = ""
         focus.clearFocus()
         password = ""
         confirmation = ""
@@ -80,16 +78,6 @@ fun AuthScreen(onBack: () -> Unit) {
                 Text(if (isSignUp) "하루커피와 함께 시작해 보세요." else "하루의 시작, 하루커피.", color = Muted)
             }
             Spacer(Modifier.height(4.dp))
-            if (isSignUp) {
-                AuthField(
-                    value = displayName,
-                    onValueChange = { displayName = it; notice = false },
-                    label = "닉네임",
-                    error = errors.displayName,
-                    keyboardType = KeyboardType.Text,
-                )
-                Text("그룹 주문에서 표시할 이름이에요.", style = MaterialTheme.typography.bodySmall, color = Muted)
-            }
             AuthField(
                 value = email,
                 onValueChange = { email = it; notice = false },

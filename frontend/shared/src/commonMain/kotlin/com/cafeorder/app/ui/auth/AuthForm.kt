@@ -6,10 +6,9 @@ internal data class AuthErrors(
     val email: String? = null,
     val password: String? = null,
     val confirmation: String? = null,
-    val displayName: String? = null,
 ) {
     val isValid: Boolean
-        get() = email == null && password == null && confirmation == null && displayName == null
+        get() = email == null && password == null && confirmation == null
 }
 
 /** 화면 입력 검사. 실제 인증 및 비밀번호 정책은 Supabase 연동 시 서버 설정과 맞춘다. */
@@ -18,7 +17,6 @@ internal fun validateAuthForm(
     email: String,
     password: String,
     confirmation: String,
-    displayName: String,
 ): AuthErrors {
     val emailError = when {
         email.isBlank() -> "이메일을 입력해 주세요."
@@ -36,11 +34,5 @@ internal fun validateAuthForm(
         confirmation != password -> "비밀번호가 일치하지 않아요."
         else -> null
     }
-    val displayNameError = when {
-        mode != AuthMode.SIGN_UP -> null
-        displayName.trim().length < 2 -> "닉네임은 2자 이상 입력해 주세요."
-        displayName.trim().length > 20 -> "닉네임은 20자 이하로 입력해 주세요."
-        else -> null
-    }
-    return AuthErrors(emailError, passwordError, confirmationError, displayNameError)
+    return AuthErrors(emailError, passwordError, confirmationError)
 }

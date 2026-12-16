@@ -158,6 +158,31 @@ class AppState(private val storage: CafeLocalStore? = null) {
         storage?.write("cart", cart.joinToString(",") { "${it.menu.id}:${it.quantity}" })
     }
 
+    // ---- 그룹별 닉네임 (현재는 기기 저장, Supabase 연동 시 group_members.nickname) ----
+    private var groupNicknames by mutableStateOf(groups.mapNotNull { group ->
+        val member = group.members.firstOrNull { it.id == profile.id } ?: return@mapNotNull null
+        val key = groupNicknameKey(group.id, member.id)
+        val saved = storage?.read(key)?.takeIf { groupNicknameError(it) == null }
+        if (saved == null) null else key to saved
+    }.toMap())
+
+    fun groupNickname(groupId: String): String? {
+        val member = groups.firstOrNull { it.id == groupId }
+            ?.members?.firstOrNull { it.id == profile.id } ?: return null
+        return groupNicknames[groupNicknameKey(groupId, member.id)] ?: member.name
+    }
+
+    fun setGroupNickname(groupId: String, nickname: String): Boolean {
+        if (groupNicknameError(nickname) != null) return false
+        val member = groups.firstOrNull { it.id == groupId }
+            ?.members?.firstOrNull { it.id == profile.id } ?: return false
+        val key = groupNicknameKey(groupId, member.id)
+        val trimmed = nickname.trim()
+        storage?.write(key, trimmed)
+        groupNicknames = groupNicknames + (key to trimmed)
+        return true
+    }
+
     // ---- 프로필 ----
     fun setShowBarcodeOnLaunch(value: Boolean) {
         profile = profile.copy(showBarcodeOnLaunch = value)
