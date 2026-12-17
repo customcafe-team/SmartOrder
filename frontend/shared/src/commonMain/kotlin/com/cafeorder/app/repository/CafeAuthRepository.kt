@@ -52,6 +52,8 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
 
     suspend fun loadStores(): List<Branch> = SupabaseStoreRepository(client).fetchStores()
 
+    fun favoritesFor(userId: String): FavoriteRepository = SupabaseFavoriteRepository(client, userId)
+
     suspend fun signOut() {
         client.auth.signOut()
     }

@@ -49,9 +49,18 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                 }
             }
         }
-        when (state.favoriteTab) {
+        if (!state.favoritesReady) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                Text(if (state.favoritesBusy) "찜 목록을 불러오는 중이에요." else "찜 목록을 다시 조회해 주세요.", color = Muted)
+            }
+        } else when (state.favoriteTab) {
             FavoriteTab.MENU -> {
-                if (state.favoriteMenus.isEmpty()) {
+                if (state.isLoadingMenus || state.menuLoadError != null) {
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text(if (state.isLoadingMenus) "메뉴를 불러오는 중이에요." else state.menuLoadError.orEmpty(), color = Muted)
+                        if (!state.isLoadingMenus) TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+                    }
+                } else if (state.favoriteMenus.isEmpty()) {
                     FavoriteEmpty("찜한 메뉴가 없어요", "마음에 드는 메뉴의 하트를 눌러 보세요.",
                         "메뉴 보러 가기", { state.currentTab = MainTab.MENU }, Modifier.weight(1f))
                 } else {
@@ -126,5 +135,18 @@ private fun FavoriteEmpty(title: String, message: String, action: String, onActi
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(20.dp))
         OutlinedButton(onClick = onAction) { Text(action) }
+    }
+}
+
+/** Shared feedback for hearts on the menu, detail and branch screens. */
+@Composable
+fun FavoriteSyncStatus(state: AppState) {
+    if (state.favoritesBusy || state.favoritesError != null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (state.favoritesBusy) "찜 정보를 동기화하는 중이에요." else state.favoritesError.orEmpty(),
+                Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+            if (!state.favoritesBusy) TextButton(onClick = state::refreshFavorites) { Text("다시 조회") }
+        }
     }
 }
