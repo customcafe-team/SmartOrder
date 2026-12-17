@@ -5,7 +5,10 @@ sealed interface Route {
     data object BranchSelect : Route
     data object Main : Route
     data object Auth : Route
+    data object SignUp : Route
     data object Settings : Route
+    data object OrderHistory : Route
+    data class OrderDetail(val ownerId: String, val orderId: String) : Route
     data object Cart : Route
     data object Checkout : Route
     data object Payment : Route
