@@ -23,8 +23,10 @@ import com.cafeorder.app.ui.menu.MenuScreen
 import com.cafeorder.app.ui.profile.ProfileScreen
 import com.cafeorder.app.ui.store.StoreScreen
 import com.cafeorder.app.ui.menu.MenuDetailScreen
+import com.cafeorder.app.model.NotificationInbox
+import com.cafeorder.app.ui.notification.NotificationScreen
 
-/** 하단 탭 4개: M(메뉴) / ♡(찜) / G(그룹) / 사람(내 정보) */
+/** 하단 탭: 메뉴 / 찜 / 알림 / 그룹 / 내 정보 */
 @Composable
 fun MainScreen(
     state: AppState,
@@ -38,8 +40,15 @@ fun MainScreen(
     profileError: Boolean,
     onLoginRequired: () -> Unit,
     onOpenSettings: () -> Unit,
+    // 서버 명세 확정 후 App에서 로그인 회원의 상태 및 실제 읽음 콜백을 전달한다.
+    notificationInbox: NotificationInbox = NotificationInbox.NotConnected,
+    onNotificationRead: ((String) -> Unit)? = null,
+    onAllNotificationsRead: (() -> Unit)? = null,
+    onRetryNotifications: (() -> Unit)? = null,
 ) {
-    val signedIn = state.canUseMemberFeatures && (sessionStatus as? SessionStatus.Authenticated)?.session?.user != null
+    val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
+    val signedIn = state.canUseMemberFeatures && user != null
+    val visibleInbox = notificationInbox.forAccount(if (signedIn) user?.id else null)
     val initializing = sessionStatus == SessionStatus.Initializing
     Column(Modifier.fillMaxSize()) {
         val menu = state.menuDetail
@@ -62,6 +71,12 @@ fun MainScreen(
                     MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired)
                     MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
                         else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
+                    MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
+                        inbox = visibleInbox,
+                        onRead = onNotificationRead,
+                        onReadAll = onAllNotificationsRead,
+                        onRetry = onRetryNotifications,
+                    ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
                     MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
                         else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
                     MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
@@ -74,7 +89,16 @@ fun MainScreen(
                     NavigationBarItem(
                         selected = state.currentTab == tab,
                         onClick = { state.currentTab = tab },
-                        icon = { TabIcon(tab, state.currentTab == tab) },
+                        icon = {
+                            val unread = if (tab == MainTab.NOTIFICATIONS) visibleInbox.unreadCount else 0
+                            if (unread > 0) {
+                                BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                                    TabIcon(tab, state.currentTab == tab)
+                                }
+                            } else {
+                                TabIcon(tab, state.currentTab == tab)
+                            }
+                        },
                         label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Espresso, selectedTextColor = Espresso,
@@ -114,6 +138,20 @@ private fun TabIcon(tab: MainTab, selected: Boolean) {
                     cubicTo(23*u, 12*u, 16*u, 17*u, 12*u, 21*u); close()
                 }
                 drawPath(p, ink, style = stroke)
+            }
+            MainTab.NOTIFICATIONS -> {
+                val bell = Path().apply {
+                    moveTo(4*u, 17*u)
+                    cubicTo(6*u, 15*u, 6*u, 13*u, 6*u, 10*u)
+                    cubicTo(6*u, 6*u, 8*u, 4*u, 12*u, 4*u)
+                    cubicTo(16*u, 4*u, 18*u, 6*u, 18*u, 10*u)
+                    cubicTo(18*u, 13*u, 18*u, 15*u, 20*u, 17*u)
+                    lineTo(4*u, 17*u)
+                    close()
+                    moveTo(10*u, 20*u)
+                    quadraticTo(12*u, 23*u, 14*u, 20*u)
+                }
+                drawPath(bell, ink, style = stroke)
             }
             MainTab.GROUP -> {
                 drawCircle(ink, 3.5f*u, point(9f, 6f), style = stroke)

@@ -18,6 +18,7 @@ import com.cafeorder.app.repository.FavoriteTarget
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
     STORE("♡", "찜"),
+    NOTIFICATIONS("N", "알림"),
     GROUP("G", "그룹"),
     MY("👤", "내 정보"),
 }
