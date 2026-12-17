@@ -40,6 +40,8 @@ fun MainScreen(
     profileError: Boolean,
     onLoginRequired: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenOrderHistory: () -> Unit,
+    onSignUpRequired: () -> Unit,
     // 서버 명세 확정 후 App에서 로그인 회원의 상태 및 실제 읽음 콜백을 전달한다.
     notificationInbox: NotificationInbox = NotificationInbox.NotConnected,
     onNotificationRead: ((String) -> Unit)? = null,
@@ -80,7 +82,7 @@ fun MainScreen(
                     MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
                         else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
                     MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
-                        profileLoading, profileError, onLoginRequired, onOpenSettings)
+                        profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired)
                 }
             }
             HorizontalDivider(color = Hairline)

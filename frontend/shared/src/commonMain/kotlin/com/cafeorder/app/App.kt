@@ -33,6 +33,10 @@ import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.CheckoutScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
+import com.cafeorder.app.model.OrderHistory
+import com.cafeorder.app.ui.profile.OrderHistoryScreen
+import com.cafeorder.app.ui.profile.OrderDetailScreen
+import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.theme.AppTheme
 
@@ -89,12 +93,18 @@ fun App() {
         }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
+        // Replace with account-scoped server state once the order read contract is verified.
+        val orderHistory: OrderHistory = OrderHistory.NotConnected
         fun push(r: Route) { backStack.add(r) }
         fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
         fun reset(r: Route) { backStack.clear(); backStack.add(r) }
 
         fun openAuth() {
             if (auth != null && sessionStatus != SessionStatus.Initializing && userId == null && backStack.last() != Route.Auth) push(Route.Auth)
+        }
+        fun openSignUp() {
+            if (auth != null && sessionStatus != SessionStatus.Initializing && userId == null &&
+                backStack.last() != Route.SignUp && backStack.last() != Route.Auth) push(Route.SignUp)
         }
         // Do not display the demo membership barcode as a real user's barcode.
         ObserveBranchLocation(state::applyCurrentLocation)
@@ -130,12 +140,28 @@ fun App() {
                             profileError = profileError,
                             onLoginRequired = ::openAuth,
                             onOpenSettings = { push(Route.Settings) },
+                            onOpenOrderHistory = { if (userId != null) push(Route.OrderHistory) else openAuth() },
+                            onSignUpRequired = ::openSignUp,
                         )
                         Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() })
+                        Route.SignUp -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() }, startInSignUp = true)
                         Route.Settings -> SettingsScreen(
                             state, sessionStatus, profile, profileLoading, profileError,
                             onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
                         )
+                        Route.OrderHistory -> if (userId != null) {
+                            OrderHistoryScreen(userId, orderHistory, onBack = ::pop,
+                                onOpenOrder = { push(Route.OrderDetail(userId, it)) })
+                        } else {
+                            MemberAccessScreen("주문 내역", true, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
+                        is Route.OrderDetail -> if (userId != null && userId == route.ownerId) {
+                            OrderDetailScreen(userId, route.orderId, orderHistory, onBack = ::pop)
+                        } else {
+                            MemberAccessScreen("주문 내역", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
                             checkoutDraft = CheckoutDraft()
                             push(Route.Checkout)

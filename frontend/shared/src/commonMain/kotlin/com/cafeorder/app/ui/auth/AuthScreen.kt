@@ -29,8 +29,10 @@ import kotlinx.coroutines.launch
 
 /** Email/password authentication using the real Supabase Auth session. */
 @Composable
-fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: () -> Unit) {
-    var mode by remember { mutableStateOf(AuthMode.LOGIN) }
+fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: () -> Unit,
+    startInSignUp: Boolean = false,
+) {
+    var mode by remember(startInSignUp) { mutableStateOf(if (startInSignUp) AuthMode.SIGN_UP else AuthMode.LOGIN) }
     var email by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     // 비밀번호는 rememberSaveable이나 로컬 저장소에 넣지 않는다.
