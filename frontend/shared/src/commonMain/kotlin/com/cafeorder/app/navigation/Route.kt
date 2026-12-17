@@ -7,5 +7,7 @@ sealed interface Route {
     data object Auth : Route
     data object Settings : Route
     data object Cart : Route
+    data object Checkout : Route
+    data object Payment : Route
     data class GroupDetail(val groupId: String) : Route
 }

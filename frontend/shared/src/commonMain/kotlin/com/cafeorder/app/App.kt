@@ -30,6 +30,9 @@ import com.cafeorder.app.navigation.Route
 import com.cafeorder.app.ui.branch.BranchSelectScreen
 import com.cafeorder.app.ui.group.GroupDetailScreen
 import com.cafeorder.app.ui.main.CartScreen
+import com.cafeorder.app.ui.main.CheckoutScreen
+import com.cafeorder.app.ui.main.PaymentScreen
+import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.theme.AppTheme
 
@@ -85,6 +88,7 @@ fun App() {
             }
         }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
+        var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
         fun push(r: Route) { backStack.add(r) }
         fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
         fun reset(r: Route) { backStack.clear(); backStack.add(r) }
@@ -132,7 +136,14 @@ fun App() {
                             state, sessionStatus, profile, profileLoading, profileError,
                             onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
                         )
-                        Route.Cart -> CartScreen(state, onBack = ::pop)
+                        Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
+                            checkoutDraft = CheckoutDraft()
+                            push(Route.Checkout)
+                        })
+                        Route.Checkout -> CheckoutScreen(state, checkoutDraft,
+                            onDraftChange = { checkoutDraft = it }, onBack = ::pop,
+                            onPayment = { push(Route.Payment) })
+                        Route.Payment -> PaymentScreen(state, checkoutDraft, onBack = ::pop)
                         is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
                             GroupDetailScreen(state, route.groupId, onBack = ::pop)
                         } else {

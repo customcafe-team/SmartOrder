@@ -13,11 +13,13 @@ data class MenuOptions(
     val size: DrinkSize? = null,
     val extraShot: Boolean = false,
     val vanillaSyrup: Boolean = false,
+    val fork: Boolean? = null,
 ) {
     val extraPrice: Int get() = (size?.extraPrice ?: 0) + (if (extraShot) 500 else 0) + (if (vanillaSyrup) 500 else 0)
     val label: String get() = listOfNotNull(temperature?.name, size?.label,
-        if (extraShot) "샷 추가" else null, if (vanillaSyrup) "바닐라 시럽" else null).joinToString(" · ")
-    internal val code: String get() = "${temperature?.name ?: "-"}:${size?.name ?: "-"}:${(if (extraShot) 1 else 0) + (if (vanillaSyrup) 2 else 0)}"
+        if (extraShot) "샷 추가" else null, if (vanillaSyrup) "바닐라 시럽" else null,
+        fork?.let { if (it) "포크 필요" else "포크 불필요" }).joinToString(" · ")
+    internal val code: String get() = "${temperature?.name ?: "-"}:${size?.name ?: "-"}:${(if (extraShot) 1 else 0) + (if (vanillaSyrup) 2 else 0) + (if (fork == true) 4 else 0)}"
 }
 
 fun availableTemperatures(menu: MenuItem): List<DrinkTemperature> = when (menu.categoryId) {
@@ -28,15 +30,18 @@ fun availableTemperatures(menu: MenuItem): List<DrinkTemperature> = when (menu.c
 }
 fun supportsSize(menu: MenuItem) = menu.categoryId in setOf("coffee", "latte", "ade")
 fun supportsCoffeeExtras(menu: MenuItem) = menu.categoryId in setOf("coffee", "latte")
+fun supportsFork(menu: MenuItem) = menu.categoryId in setOf("bakery", "dessert")
 fun defaultMenuOptions(menu: MenuItem) = MenuOptions(
     temperature = availableTemperatures(menu).lastOrNull(),
     size = if (supportsSize(menu)) DrinkSize.REGULAR else null,
+    fork = if (supportsFork(menu)) false else null,
 )
 fun validMenuOptions(menu: MenuItem, options: MenuOptions): Boolean {
     val temperatures = availableTemperatures(menu)
     return (if (temperatures.isEmpty()) options.temperature == null else options.temperature in temperatures) &&
         (supportsSize(menu) == (options.size != null)) &&
-        (supportsCoffeeExtras(menu) || (!options.extraShot && !options.vanillaSyrup))
+        (supportsCoffeeExtras(menu) || (!options.extraShot && !options.vanillaSyrup)) &&
+        (supportsFork(menu) == (options.fork != null))
 }
 
 data class ConfiguredCartItem(val menu: MenuItem, val options: MenuOptions, val quantity: Int) {
@@ -45,7 +50,7 @@ data class ConfiguredCartItem(val menu: MenuItem, val options: MenuOptions, val 
     val lineTotal: Int get() = unitPrice * quantity
 }
 
-// 기존 cart의 menuId:quantity와 새 menuId:quantity:temperature:size:extras 포맷을 모두 복원.
+// 기존 포맷 유지: extras bit 1=shot, 2=syrup, 4=fork. 기존 디저트는 포크 불필요로 복원.
 fun encodeCart(items: List<ConfiguredCartItem>): String = items.joinToString(",") {
     "${it.menu.id}:${it.quantity}:${it.options.code}"
 }
@@ -59,8 +64,10 @@ fun decodeCart(raw: String, menus: List<MenuItem>): List<ConfiguredCartItem> {
         val options = if (parts.size == 2) defaultMenuOptions(menu) else {
             val temp = if (parts[2] == "-") null else DrinkTemperature.entries.firstOrNull { it.name == parts[2] } ?: return@forEach
             val size = if (parts[3] == "-") null else DrinkSize.entries.firstOrNull { it.name == parts[3] } ?: return@forEach
-            val extras = parts[4].toIntOrNull()?.takeIf { it in 0..3 } ?: return@forEach
-            MenuOptions(temp, size, extras and 1 != 0, extras and 2 != 0)
+            val extras = parts[4].toIntOrNull()?.takeIf { it in 0..7 } ?: return@forEach
+            if (!supportsFork(menu) && extras and 4 != 0) return@forEach
+            MenuOptions(temp, size, extras and 1 != 0, extras and 2 != 0,
+                if (supportsFork(menu)) extras and 4 != 0 else null)
         }
         if (!validMenuOptions(menu, options)) return@forEach
         val line = ConfiguredCartItem(menu, options, quantity)
