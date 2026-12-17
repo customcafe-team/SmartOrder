@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +31,7 @@ import com.cafeorder.app.ui.theme.*
 /** ♡ 탭: 찜한 메뉴와 매장을 각각 표시한다. */
 @Composable
 fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             FavoriteTab.entries.forEach { tab ->
@@ -54,7 +57,8 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(state.favoriteMenus, key = { it.id }) { menu ->
-                            MenuRow(menu, "담기", { state.menuDetail = menu },
+                            MenuRow(menu, if (!menu.isAvailable) "판매 중지" else "담기", { state.menuDetail = menu },
+                                enabled = state.canOrderMenu(menu),
                                 isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
                                 onOpenDetails = { state.menuDetail = menu })
                         }
@@ -70,7 +74,12 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                         Text(state.selectedBranch?.name ?: "지점 미선택", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                if (state.favoriteBranches.isEmpty()) {
+                if (state.isLoadingBranches || state.branchLoadError != null) {
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text(if (state.isLoadingBranches) "매장을 불러오는 중이에요." else state.branchLoadError.orEmpty(), color = Muted)
+                        if (!state.isLoadingBranches) TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
+                    }
+                } else if (state.favoriteBranches.isEmpty()) {
                     FavoriteEmpty("찜한 매장이 없어요", "지점 선택 화면에서 매장의 하트를 눌러 보세요.",
                         "매장 둘러보기", onChangeBranch, Modifier.weight(1f))
                 } else {
@@ -86,6 +95,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                                     Column(Modifier.weight(1f)) {
                                         Text(branch.name, fontWeight = FontWeight.SemiBold)
                                         Text(branch.address, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                        if (!branch.isOpen) Text("영업 종료", color = Muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                     FavoriteButton(true, { state.toggleBranchFavorite(branch.id) }, branch.name)
                                 }
@@ -93,7 +103,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                                     state.selectedBranch = branch
                                     state.currentTab = MainTab.MENU
                                 }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                                    Text("이 지점에서 주문")
+                                    Text(if (branch.isOpen) "이 지점에서 주문" else "이 지점 메뉴 보기")
                                 }
                             }
                         }

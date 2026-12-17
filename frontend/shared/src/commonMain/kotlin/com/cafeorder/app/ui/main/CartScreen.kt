@@ -54,13 +54,15 @@ fun CartScreen(state: AppState, onBack: () -> Unit) {
                             OutlinedButton(onClick = { state.removeConfiguredFromCart(item) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("-") }
                             Text("${item.quantity}", Modifier.padding(horizontal = 12.dp))
                             OutlinedButton(onClick = { state.addConfiguredToCart(item.menu, item.options, 1) },
-                                enabled = item.quantity < com.cafeorder.app.model.MAX_CART_QUANTITY,
+                                enabled = state.canOrderMenu(item.menu) && item.quantity < com.cafeorder.app.model.MAX_CART_QUANTITY,
                                 modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("+") }
                         }
                     }
                 }
             }
+            if (!state.canOrderCart) Text("현재 주문할 수 없는 상품이 있어요. 매장과 메뉴 상태를 확인해 주세요.", Modifier.padding(horizontal = 20.dp), color = Muted)
             Button(
+                enabled = state.canOrderCart,
                 onClick = { state.clearCart(); ordered = true }, // TODO: 주문 API 호출
                 modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(8.dp),

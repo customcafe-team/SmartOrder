@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.AppState
+import kotlinx.coroutines.launch
 import com.cafeorder.app.model.Branch
 import com.cafeorder.app.ui.components.FavoriteButton
 import com.cafeorder.app.ui.components.HaruAsset
@@ -47,9 +48,10 @@ fun BranchSelectScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<Branch?>(null) }
+    var picked by remember(state) { mutableStateOf<Branch?>(null) }
+    val scope = rememberCoroutineScope()
     // 위치가 늦게 도착해도 사용자가 직접 고른 미리보기는 바꾸지 않는다.
-    val branch = picked ?: state.selectedBranch ?: state.branches.firstOrNull()
+    val branch = state.branches.firstOrNull { it.id == picked?.id } ?: state.selectedBranch ?: state.branches.firstOrNull()
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -125,7 +127,13 @@ fun BranchSelectScreen(
                 }
             }
         }
-        if (searching) {
+        if (state.isLoadingBranches || state.branchLoadError != null) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (state.isLoadingBranches) "매장을 불러오는 중이에요." else state.branchLoadError.orEmpty(), color = Muted)
+                if (!state.isLoadingBranches) TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
+            }
+        } else if (searching) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
@@ -153,6 +161,7 @@ fun BranchSelectScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(result.name, color = Espresso, fontWeight = FontWeight.SemiBold)
                                 Text(result.address, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                if (!result.isOpen) Text("영업 종료", color = Muted, style = MaterialTheme.typography.bodySmall)
                             }
                             FavoriteButton(state.isBranchFavorite(result.id), { if (state.canUseMemberFeatures) state.toggleBranchFavorite(result.id) else onLoginRequired() }, result.name)
                             Text(if (isSelected) "✓" else "›", color = Walnut, fontSize = 20.sp,
@@ -180,6 +189,7 @@ fun BranchSelectScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(branch.name, style = MaterialTheme.typography.titleLarge, color = Espresso)
                                     Text(branch.address, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                    if (!branch.isOpen) Text("영업 종료 · 메뉴 조회만 가능", color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                                 FavoriteButton(state.isBranchFavorite(branch.id), { if (state.canUseMemberFeatures) state.toggleBranchFavorite(branch.id) else onLoginRequired() }, branch.name)
                             }
