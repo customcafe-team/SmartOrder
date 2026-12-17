@@ -1,6 +1,8 @@
 package com.cafeorder.app.repository
 
 import com.cafeorder.app.data.MenuRepository
+import com.cafeorder.app.data.SupabaseStoreRepository
+import com.cafeorder.app.model.Branch
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.data.remote.createCafeSupabaseClient
@@ -10,6 +12,8 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Serializable
 data class AccountProfile(val id: String, val name: String? = null, val grade: String? = null)
@@ -27,10 +31,11 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     }
 
     /** False means no session was issued (for example, email confirmation is required). */
-    suspend fun signUp(address: String, secret: String): Boolean {
+    suspend fun signUp(address: String, secret: String, displayName: String): Boolean {
         client.auth.signUpWith(Email) {
             email = address
             password = secret
+            data = buildJsonObject { put("name", displayName) }
         }
         return client.auth.currentSessionOrNull() != null
     }
@@ -44,6 +49,8 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     }
 
     suspend fun loadMenus(): List<MenuItem> = MenuRepository(client).fetchMenus()
+
+    suspend fun loadStores(): List<Branch> = SupabaseStoreRepository(client).fetchStores()
 
     suspend fun signOut() {
         client.auth.signOut()

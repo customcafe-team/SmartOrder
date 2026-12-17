@@ -7,6 +7,8 @@ data class Branch(
     val name: String,
     val address: String,
     val location: GeoPoint? = null,
+    val isOpen: Boolean = true,
+    val imageUrl: String? = null,
 )
 
 data class MenuCategory(val id: String, val name: String)
@@ -19,6 +21,7 @@ data class MenuItem(
     val description: String = "",
     val imageUrl: String? = null,
     val storeId: String? = null,
+    val isAvailable: Boolean = true,
 )
 
 data class CartItem(val menu: MenuItem, val quantity: Int = 1)

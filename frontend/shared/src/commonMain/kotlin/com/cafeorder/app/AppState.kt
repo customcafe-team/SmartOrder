@@ -26,6 +26,7 @@ enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
 class AppState(
     private val repository: LocalCafeRepository = LocalCafeRepository(),
     private val fetchRemoteMenus: (suspend () -> List<MenuItem>)? = null,
+    private val fetchRemoteBranches: (suspend () -> List<Branch>)? = null,
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -34,7 +35,43 @@ class AppState(
     var menuQuery by mutableStateOf("")
 
     // ---- 데이터 ----
-    val branches = repository.loadBranches()
+    var branches by mutableStateOf(if (fetchRemoteBranches == null) repository.loadBranches() else emptyList())
+        private set
+    var isLoadingBranches by mutableStateOf(fetchRemoteBranches != null)
+        private set
+    var branchLoadError by mutableStateOf<String?>(null)
+        private set
+    private var branchRequestRunning = false
+
+    suspend fun loadBranches() {
+        val fetch = fetchRemoteBranches ?: return
+        if (branchRequestRunning) return
+        branchRequestRunning = true
+        isLoadingBranches = true
+        branchLoadError = null
+        try {
+            val fetched = fetch()
+            val previousId = branchSelection?.id
+            branches = fetched
+            favoriteBranchIds.clear()
+            favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(fetched))
+            val restored = fetched.firstOrNull { it.id == previousId } ?: repository.loadSavedBranch(fetched)
+            if (previousId == null && restored != null) manuallySelectedBranch = true
+            branchSelection = restored ?: (if (currentLocation != null) {
+                nearbyBranches.firstOrNull { it.location != null }
+            } else null) ?: fetched.firstOrNull()
+            // Do not erase the saved selection on a failed or empty response.
+            branchSelection?.let { repository.saveSelectedBranch(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            branchLoadError = "매장을 불러오지 못했어요. 다시 시도해 주세요."
+        } finally {
+            branchRequestRunning = false
+            isLoadingBranches = false
+        }
+    }
+
     val categories = repository.loadCategories()
     var menus by mutableStateOf(if (fetchRemoteMenus == null) repository.loadMenus() else emptyList())
         private set
@@ -139,7 +176,7 @@ class AppState(
     }
 
     fun toggleBranchFavorite(id: String) {
-        if (!canUseMemberFeatures) return
+        if (!canUseMemberFeatures || isLoadingBranches || branchLoadError != null) return
         if (!favoriteBranchIds.remove(id) && branches.any { it.id == id }) favoriteBranchIds.add(id)
         repository.saveFavoriteBranchIds(favoriteBranchIds)
     }
@@ -152,8 +189,19 @@ class AppState(
         addConfiguredToCart(menu, defaultMenuOptions(menu), 1)
     }
 
+    /** Catalog status is a UI guard only. The future order API must validate again. */
+    fun canOrderMenu(menu: MenuItem): Boolean {
+        if (!menuCatalogLoaded || isLoadingMenus || menuLoadError != null ||
+            isLoadingBranches || branchLoadError != null) return false
+        val current = menus.firstOrNull { it.id == menu.id } ?: return false
+        val store = if (current.storeId == null) selectedBranch else branches.firstOrNull { it.id == current.storeId }
+        return current.isAvailable && store?.isOpen == true
+    }
+
+    val canOrderCart: Boolean get() = cart.isNotEmpty() && cart.all { canOrderMenu(it.menu) }
+
     fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
-        if (!menuCatalogLoaded || isLoadingMenus || menus.none { it.id == menu.id }) return false
+        if (!canOrderMenu(menu)) return false
         if (!validMenuOptions(menu, options) || quantity !in 1..MAX_CART_QUANTITY) return false
         val line = ConfiguredCartItem(menu, options, quantity)
         val i = cart.indexOfFirst { it.key == line.key }
