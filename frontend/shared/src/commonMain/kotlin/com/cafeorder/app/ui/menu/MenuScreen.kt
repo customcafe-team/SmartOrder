@@ -2,7 +2,7 @@ package com.cafeorder.app.ui.menu
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-
+import com.cafeorder.app.ui.components.FavoriteButton
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.toWon
@@ -140,15 +140,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                     }
                 }
             }
-            items(state.filteredMenus, key = { it.id }) { menu ->
-                MenuRow(
-                    menu, actionLabel = if (!menu.isAvailable) "판매 중지" else "담기", onAction = { state.menuDetail = menu },
-                    enabled = state.canOrderMenu(menu),
-                    isFavorite = state.isMenuFavorite(menu.id),
-                    onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
-                    onOpenDetails = { state.menuDetail = menu },
-                )
-            }
+
         }
     }
 }
@@ -187,7 +179,7 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
             ) {
                 Canvas(Modifier.size(21.dp)) {
                     val u = size.width / 24f
-                    drawCircle(Espresso, radius = 6.5f*u, center = Offset(10*u, 10*u), style = Stroke(1.7f*u))
+                    drawCircle(Espresso, radius = 4.5f*u, center = Offset(10*u, 10*u), style = Stroke(1.7f*u))
                     drawLine(Espresso, Offset(15*u, 15*u), Offset(21*u, 21*u), 1.7f*u, StrokeCap.Round)
                 }
             }
@@ -301,7 +293,7 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
 }
 @Composable
 private fun MenuGridCard(
-    menu: MenuItem, // 프로젝트의 메뉴 모델 클래스명으로 맞추세요
+    menu: MenuItem,
     modifier: Modifier = Modifier,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
@@ -316,20 +308,22 @@ private fun MenuGridCard(
                 .clip(RoundedCornerShape(12.dp))
                 .border(1.dp, Hairline, RoundedCornerShape(12.dp)),
         ) {
-            MenuThumbnail(menu, Modifier.fillMaxSize()) // 기존 메뉴 이미지 컴포저블 이름에 맞추세요
+            MenuThumbnail(menu, Modifier.fillMaxSize())
 
-            IconButton(
-                onClick = onToggleFavorite,
+            // 우측 상단 찜(하트) 버튼: 32dp 고정 + 기존 FavoriteButton 벡터 아이콘 사용
+            Surface(
+                shape = CircleShape,
+                color = Paper.copy(alpha = 0.85f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(32.dp)
-                    .background(Paper.copy(alpha = 0.85f), CircleShape),
+                    .padding(8.dp)
+                    .size(32.dp),
             ) {
-                Text(
-                    text = if (isFavorite) "♥" else "♡",
-                    color = if (isFavorite) Espresso else Muted,
-                    fontSize = 15.sp,
+                FavoriteButton(
+                    selected = isFavorite,
+                    onToggle = onToggleFavorite,
+                    itemName = menu.name,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -350,8 +344,9 @@ private fun MenuGridCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            // 가격: toWon()에 이미 "원"이 포함되어 있어 단독으로 사용
             Text(
-                text = "${menu.price}원",
+                text = menu.price.toWon(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Espresso,
             )
