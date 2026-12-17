@@ -57,7 +57,8 @@ fun MainScreen(
         if (menu != null) {
             MenuDetailScreen(
                 menu = menu,
-                orderingEnabled = state.canOrderMenu(menu),
+                orderingEnabled = state.canAddMenu(menu),
+                availableQuantity = state.remainingStock(menu),
                 isFavorite = state.isMenuFavorite(menu.id),
                 onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                 onBack = { state.menuDetail = null },

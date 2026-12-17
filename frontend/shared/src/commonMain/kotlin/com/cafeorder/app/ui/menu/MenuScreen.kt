@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import com.cafeorder.app.ui.components.FavoriteButton
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.MenuAddIconButton
 import com.cafeorder.app.ui.components.toWon
 
 import com.cafeorder.app.ui.components.HaruAsset
@@ -97,6 +98,9 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 )
             }
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { scope.launch { state.loadMenus() } }, enabled = !state.isLoadingMenus) { Text("메뉴 새로고침") }
+        }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -125,6 +129,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                                 menu = menu,
                                 modifier = Modifier.weight(1f),
                                 isFavorite = state.isMenuFavorite(menu.id),
+                                orderingEnabled = state.canAddMenu(menu),
                                 onToggleFavorite = {
                                     if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
                                     else onLoginRequired()
@@ -296,6 +301,7 @@ private fun MenuGridCard(
     menu: MenuItem,
     modifier: Modifier = Modifier,
     isFavorite: Boolean,
+    orderingEnabled: Boolean,
     onToggleFavorite: () -> Unit,
     onAction: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -337,6 +343,10 @@ private fun MenuGridCard(
             maxLines = 1,
         )
 
+        menu.remainingStockLabel?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = Walnut)
+        }
+
         Spacer(Modifier.height(4.dp))
 
         Row(
@@ -350,17 +360,20 @@ private fun MenuGridCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Espresso,
             )
-            Surface(
-                onClick = onAction,
-                shape = RoundedCornerShape(6.dp),
-                color = Espresso,
-            ) {
-                Text(
-                    text = "담기",
-                    color = Paper,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+            if (orderingEnabled) {
+                MenuAddIconButton(menu.name, onAction)
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Muted,
+                ) {
+                    Text(
+                        text = menu.availabilityLabel ?: "주문 불가",
+                        color = Paper,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
             }
         }
     }

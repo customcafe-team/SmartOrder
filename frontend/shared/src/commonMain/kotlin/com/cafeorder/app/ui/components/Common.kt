@@ -177,6 +177,26 @@ fun FavoriteButton(selected: Boolean, onToggle: () -> Unit, itemName: String, mo
     }
 }
 
+/** Menu-list action: keep option selection and unavailable-state handling at the caller. */
+@Composable
+fun MenuAddIconButton(menuName: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = "$menuName 담기" },
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val stroke = 1.5.dp.toPx()
+            val arm = size.width * 0.17f
+            drawCircle(Espresso, radius = size.minDimension / 2 - stroke / 2,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+            drawLine(Espresso, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y),
+                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(Espresso, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm),
+                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
 @Composable
 fun MenuRow(
     menu: MenuItem,
@@ -187,6 +207,8 @@ fun MenuRow(
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onOpenDetails: (() -> Unit)? = null,
+    storeLabel: String? = null,
+    useAddIcon: Boolean = false,
 ) {
     Row(
         modifier
@@ -203,22 +225,28 @@ fun MenuRow(
                 .then(detailClick),
         ) {
             Text(menu.name, fontWeight = FontWeight.SemiBold, color = Espresso)
+            storeLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted) }
             Spacer(Modifier.height(3.dp))
             Text(menu.description, style = MaterialTheme.typography.bodySmall, color = Muted)
             Spacer(Modifier.height(6.dp))
             Text(menu.price.toWon(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            menu.remainingStockLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Walnut) }
         }
         Column(horizontalAlignment = Alignment.End) {
             if (onToggleFavorite != null) {
                 FavoriteButton(isFavorite, onToggleFavorite, menu.name)
             }
-            Button(
-                onClick = onAction,
-                enabled = enabled,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Text(actionLabel)
+            if (useAddIcon && enabled) {
+                MenuAddIconButton(menu.name, onAction)
+            } else {
+                Button(
+                    onClick = onAction,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(actionLabel)
+                }
             }
         }
     }

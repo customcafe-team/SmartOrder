@@ -14,7 +14,6 @@ import kotlinx.coroutines.launch
 import com.cafeorder.app.repository.FavoriteRepository
 import com.cafeorder.app.repository.FavoriteSnapshot
 import com.cafeorder.app.repository.FavoriteTarget
-import com.cafeorder.app.repository.GroupRepository
 
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
@@ -37,8 +36,6 @@ class AppState(
     private val fetchRemoteBranches: (suspend () -> List<Branch>)? = null,
     private val remoteFavorites: FavoriteRepository? = null,
     private val favoriteScope: CoroutineScope? = null,
-    private val remoteGroups: GroupRepository? = null,
-    private val groupScope: CoroutineScope? = null,
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -109,8 +106,14 @@ class AppState(
                 favoriteMenuIds.clear()
                 favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(fetched))
             }
+            val restoredCart = if (menuCatalogLoaded) {
+                cart.map { line ->
+                    val latest = fetched.firstOrNull { it.id == line.menu.id }
+                    if (latest == null) line else line.copy(menu = latest)
+                }
+            } else repository.loadCart(fetched)
             cart.clear()
-            cart.addAll(repository.loadCart(fetched))
+            cart.addAll(restoredCart)
             menuDetail = menuDetail?.let { old -> fetched.firstOrNull { it.id == old.id } }
             menuCatalogLoaded = true
         } catch (e: CancellationException) {
@@ -163,7 +166,7 @@ class AppState(
 
     val filteredMenus: List<MenuItem>
         get() = menus.filter {
-            (it.storeId == null || it.storeId == selectedBranch?.id) &&
+            it.visibleInCatalog && (it.storeId == null || it.storeId == selectedBranch?.id) &&
                 it.categoryId == selectedCategoryId &&
                 it.name.contains(menuQuery.trim(), ignoreCase = true)
         }
@@ -284,17 +287,32 @@ class AppState(
             isLoadingBranches || branchLoadError != null) return false
         val current = menus.firstOrNull { it.id == menu.id } ?: return false
         val store = if (current.storeId == null) selectedBranch else branches.firstOrNull { it.id == current.storeId }
-        return current.isAvailable && store?.isOpen == true
+        return current.canSupply(1) && store?.isOpen == true
     }
 
-    val canOrderCart: Boolean get() = cart.isNotEmpty() && cart.all { canOrderMenu(it.menu) }
+    fun remainingStock(menu: MenuItem): Int {
+        if (!canOrderMenu(menu)) return 0
+        val current = menus.firstOrNull { it.id == menu.id } ?: return 0
+        val stock = current.stockQuantity ?: return MAX_CART_QUANTITY
+        val alreadyInCart = cart.filter { it.menu.id == current.id }.sumOf { it.quantity }
+        return (stock - alreadyInCart).coerceIn(0, MAX_CART_QUANTITY)
+    }
+
+    fun canAddMenu(menu: MenuItem): Boolean = remainingStock(menu) > 0
+
+    val canOrderCart: Boolean get() = cart.isNotEmpty() && cart.groupBy { it.menu.id }.values.all { lines ->
+        val current = menus.firstOrNull { it.id == lines.first().menu.id } ?: return@all false
+        canOrderMenu(current) && current.canSupply(lines.sumOf { it.quantity }) &&
+            lines.all { validMenuOptions(current, it.options) }
+    }
 
     val checkoutBranch: Branch? get() = resolveCheckoutBranch(cart, branches, selectedBranch)
 
     fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
-        if (!canOrderMenu(menu)) return false
-        if (!validMenuOptions(menu, options) || quantity !in 1..MAX_CART_QUANTITY) return false
-        val line = ConfiguredCartItem(menu, options, quantity)
+        if (!canOrderMenu(menu) || quantity > remainingStock(menu)) return false
+        val current = menus.firstOrNull { it.id == menu.id } ?: return false
+        if (!validMenuOptions(current, options) || quantity !in 1..MAX_CART_QUANTITY) return false
+        val line = ConfiguredCartItem(current, options, quantity)
         val i = cart.indexOfFirst { it.key == line.key }
         val newQuantity = (if (i >= 0) cart[i].quantity else 0) + quantity
         if (newQuantity > MAX_CART_QUANTITY) return false
@@ -326,7 +344,7 @@ class AppState(
     }
 
     private fun saveCart() {
-        if (menuCatalogLoaded && !isLoadingMenus) repository.saveCart(cart)
+        if (menuCatalogLoaded) repository.saveCart(cart)
     }
 
     // ---- 그룹별 닉네임 (현재는 로컬 Repository 사용) ----
@@ -394,31 +412,5 @@ class AppState(
             selections = g.selections + g.members.filter { it.id != profile.id }
                 .mapIndexed { idx, m -> m.id to menus[idx % menus.size] }
         )
-    }
-
-    var groupsLoading by mutableStateOf(false)
-        private set
-    var groupsError by mutableStateOf<String?>(null)
-        private set
-
-    fun refreshGroups() {
-        val remote = remoteGroups ?: return
-        val scope = groupScope ?: return
-        if (!canUseMemberFeatures || groupsLoading) return
-        groupsLoading = true
-        groupsError = null
-        scope.launch {
-            try {
-                val loaded = remote.loadGroups(menus)
-                groups.clear()
-                groups.addAll(loaded)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                groupsError = "그룹 목록을 불러오지 못했어요. 다시 시도해 주세요."
-            } finally {
-                groupsLoading = false
-            }
-        }
     }
 }

@@ -68,7 +68,6 @@ fun App() {
         LaunchedEffect(state, sessionStatus == SessionStatus.Initializing) {
             if (sessionStatus != SessionStatus.Initializing) {
                 state.loadBranches()
-                state.loadMenus()
             }
         }
         var profile by remember(userId) { mutableStateOf<AccountProfile?>(null) }
@@ -92,6 +91,15 @@ fun App() {
             }
         }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
+        // Refresh on customer catalog/cart entry and store changes. Realtime is a later integration.
+        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id) {
+            val route = backStack.last()
+            if (sessionStatus != SessionStatus.Initializing &&
+                (route == Route.BranchSelect || route == Route.Cart || route == Route.Checkout ||
+                    (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
+                state.loadMenus()
+            }
+        }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
         // Replace with account-scoped server state once the order read contract is verified.
         val orderHistory: OrderHistory = OrderHistory.NotConnected
