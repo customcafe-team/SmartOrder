@@ -83,6 +83,19 @@ fun MenuDetailScreen(
                     Text("바닐라 시럽", Modifier.weight(1f)); Text("+500원", color = Muted)
                 }
             }
+            if (supportsFork(menu)) {
+                HorizontalDivider(color = Hairline)
+                Text("포크", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true, false).forEach { needed ->
+                        FilterChip(selected = options.fork == needed,
+                            onClick = { options = options.copy(fork = needed); error = false },
+                            label = { Text(if (needed) "필요" else "불필요") },
+                            modifier = Modifier.weight(1f), shape = shape,
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper))
+                    }
+                }
+            }
             HorizontalDivider(color = Hairline)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("수량", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

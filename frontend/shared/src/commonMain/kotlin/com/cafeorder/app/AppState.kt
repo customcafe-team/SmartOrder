@@ -285,6 +285,8 @@ class AppState(
 
     val canOrderCart: Boolean get() = cart.isNotEmpty() && cart.all { canOrderMenu(it.menu) }
 
+    val checkoutBranch: Branch? get() = resolveCheckoutBranch(cart, branches, selectedBranch)
+
     fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
         if (!canOrderMenu(menu)) return false
         if (!validMenuOptions(menu, options) || quantity !in 1..MAX_CART_QUANTITY) return false
