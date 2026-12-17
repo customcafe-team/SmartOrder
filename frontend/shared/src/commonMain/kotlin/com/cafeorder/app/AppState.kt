@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import com.cafeorder.app.repository.FavoriteRepository
 import com.cafeorder.app.repository.FavoriteSnapshot
 import com.cafeorder.app.repository.FavoriteTarget
+import com.cafeorder.app.repository.GroupRepository
 
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
@@ -36,6 +37,8 @@ class AppState(
     private val fetchRemoteBranches: (suspend () -> List<Branch>)? = null,
     private val remoteFavorites: FavoriteRepository? = null,
     private val favoriteScope: CoroutineScope? = null,
+    private val remoteGroups: GroupRepository? = null,
+    private val groupScope: CoroutineScope? = null,
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -391,5 +394,31 @@ class AppState(
             selections = g.selections + g.members.filter { it.id != profile.id }
                 .mapIndexed { idx, m -> m.id to menus[idx % menus.size] }
         )
+    }
+
+    var groupsLoading by mutableStateOf(false)
+        private set
+    var groupsError by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshGroups() {
+        val remote = remoteGroups ?: return
+        val scope = groupScope ?: return
+        if (!canUseMemberFeatures || groupsLoading) return
+        groupsLoading = true
+        groupsError = null
+        scope.launch {
+            try {
+                val loaded = remote.loadGroups(menus)
+                groups.clear()
+                groups.addAll(loaded)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                groupsError = "그룹 목록을 불러오지 못했어요. 다시 시도해 주세요."
+            } finally {
+                groupsLoading = false
+            }
+        }
     }
 }
