@@ -27,6 +27,7 @@ fun MenuDetailScreen(
     onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
     onConfirm: (MenuOptions, Int) -> Boolean,
+    orderingEnabled: Boolean = true,
 ) {
     var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
     var quantity by remember(menu.id) { mutableStateOf(1) }
@@ -96,8 +97,9 @@ fun MenuDetailScreen(
         HorizontalDivider(color = Hairline)
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (error) Text("같은 옵션의 상품은 최대 99개까지 담을 수 있어요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (!orderingEnabled || !menu.isAvailable) Text("현재 주문할 수 없는 메뉴예요.", color = Muted)
             Button(onClick = { if (!onConfirm(options, quantity)) error = true },
-                enabled = validMenuOptions(menu, options), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = shape) {
+                enabled = orderingEnabled && menu.isAvailable && validMenuOptions(menu, options), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = shape) {
                 Text("${total.toWon()} 담기")
             }
         }

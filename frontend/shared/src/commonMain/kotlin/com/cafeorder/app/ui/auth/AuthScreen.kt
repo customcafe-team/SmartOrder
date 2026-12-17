@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: () -> Unit) {
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var email by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     // 비밀번호는 rememberSaveable이나 로컬 저장소에 넣지 않는다.
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -42,25 +43,27 @@ fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: ()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val isSignUp = mode == AuthMode.SIGN_UP
-    val errors = if (submitted) validateAuthForm(mode, email, password, confirmation) else AuthErrors()
+    val errors = if (submitted) validateAuthForm(mode, email, password, confirmation, name) else AuthErrors()
 
     fun submit() {
         if (busy) return
         submitted = true
         notice = null
         failed = false
-        if (!validateAuthForm(mode, email, password, confirmation).isValid) return
+        if (!validateAuthForm(mode, email, password, confirmation, name).isValid) return
         focus.clearFocus()
         val address = email.trim()
         val secret = password
         val signingUp = isSignUp
+        val displayName = cleanSignUpName(name)
         busy = true
         scope.launch {
             try {
                 if (signingUp) {
-                    if (auth.signUp(address, secret)) onAuthenticated()
+                    if (auth.signUp(address, secret, displayName)) onAuthenticated()
                     else {
                         mode = AuthMode.LOGIN
+                        name = ""
                         notice = "가입 요청이 처리되었습니다. 인증 메일을 확인한 뒤 로그인해 주세요. 이미 가입했다면 로그인해 주세요."
                     }
                 } else {
@@ -85,6 +88,7 @@ fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: ()
     fun switchMode() {
         if (busy) return
         mode = if (isSignUp) AuthMode.LOGIN else AuthMode.SIGN_UP
+        name = ""
         focus.clearFocus()
         password = ""
         confirmation = ""
@@ -111,6 +115,16 @@ fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: ()
                 Text(if (isSignUp) "하루커피와 함께 시작해 보세요." else "하루의 시작, 하루커피.", color = Muted)
             }
             Spacer(Modifier.height(4.dp))
+            if (isSignUp) {
+                AuthField(
+                    value = name,
+                    onValueChange = { name = it; notice = null },
+                    enabled = !busy,
+                    label = "이름 (${SIGN_UP_MIN_NAME_LENGTH}~${SIGN_UP_MAX_NAME_LENGTH}자)",
+                    error = errors.name,
+                    keyboardType = KeyboardType.Text,
+                )
+            }
             AuthField(
                 value = email,
                 onValueChange = { email = it; notice = null },

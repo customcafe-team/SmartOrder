@@ -52,6 +52,14 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
             CartIconButton(state.cartCount, onOpenCart)
         }
         BranchDropdown(state, onChangeBranch)
+        if (state.isLoadingBranches) {
+            Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
+        } else if (state.branchLoadError != null) {
+            Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = 20.dp), color = Muted)
+            TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
+        } else if (state.selectedBranch?.isOpen == false) {
+            Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -93,7 +101,8 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
             }
             items(state.filteredMenus, key = { it.id }) { menu ->
                 MenuRow(
-                    menu, actionLabel = "담기", onAction = { state.menuDetail = menu },
+                    menu, actionLabel = if (!menu.isAvailable) "판매 중지" else "담기", onAction = { state.menuDetail = menu },
+                    enabled = state.canOrderMenu(menu),
                     isFavorite = state.isMenuFavorite(menu.id),
                     onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                     onOpenDetails = { state.menuDetail = menu },

@@ -15,6 +15,7 @@ data class MenuDto(
     val price: Int,
     val description: String? = "",
     @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("is_available") val isAvailable: Boolean,
 ) {
     fun toModel(): MenuItem = MenuItem(
         id = id,
@@ -24,6 +25,7 @@ data class MenuDto(
         description = description.orEmpty(),
         imageUrl = imageUrl,
         storeId = storeId,
+        isAvailable = isAvailable,
     )
 }
 

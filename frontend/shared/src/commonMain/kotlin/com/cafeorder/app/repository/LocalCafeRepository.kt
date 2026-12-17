@@ -34,8 +34,11 @@ class LocalCafeRepository(
     fun loadCategories(): List<MenuCategory> = FakeData.categories.filterNot { it.id == "all" }
     fun loadMenus(): List<MenuItem> = FakeData.menus
 
+    fun loadSavedBranch(branches: List<Branch>): Branch? =
+        branches.firstOrNull { it.id == storage?.read("branch") }
+
     fun loadSelectedBranch(branches: List<Branch>): Branch? =
-        branches.firstOrNull { it.id == storage?.read("branch") } ?: branches.firstOrNull()
+        loadSavedBranch(branches) ?: branches.firstOrNull()
 
     fun saveSelectedBranch(branch: Branch?) {
         storage?.write("branch", branch?.id.orEmpty())
