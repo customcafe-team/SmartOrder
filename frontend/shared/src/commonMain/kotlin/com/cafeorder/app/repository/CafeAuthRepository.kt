@@ -12,11 +12,22 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-data class AccountProfile(val id: String, val name: String? = null, val grade: String? = null)
+data class AccountProfile(
+    val id: String,
+    val name: String? = null,
+    val grade: String? = null,
+    val role: String? = null,
+    val status: String? = null,
+    @SerialName("staff_store_id") val staffStoreId: String? = null,
+) {
+    val isActiveStaff: Boolean get() = role == "ADMIN" && status == "ACTIVE"
+    val isActiveCustomer: Boolean get() = role == "USER" && status == "ACTIVE"
+}
 
 /** Remote authentication only. Never store a password or a synthetic logged-in flag. */
 class CafeAuthRepository private constructor(private val client: SupabaseClient) {
@@ -43,7 +54,7 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     /** Read only the signed-in user's profile. The server must also enforce RLS. */
     suspend fun loadOwnProfile(userId: String): AccountProfile? {
         check(client.auth.currentSessionOrNull()?.user?.id == userId)
-        return client.from("profiles").select(columns = Columns.list("id", "name", "grade")) {
+        return client.from("profiles").select(columns = Columns.list("id", "name", "grade", "role", "status", "staff_store_id")) {
             filter { eq("id", userId) }
         }.decodeList<AccountProfile>().singleOrNull()
     }
@@ -53,6 +64,9 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     suspend fun loadStores(): List<Branch> = SupabaseStoreRepository(client).fetchStores()
 
     fun favoritesFor(userId: String): FavoriteRepository = SupabaseFavoriteRepository(client, userId)
+
+    fun staffFor(profile: AccountProfile): StaffRepository =
+        StaffRepository(client, profile, ::loadOwnProfile)
 
     suspend fun signOut() {
         client.auth.signOut()
