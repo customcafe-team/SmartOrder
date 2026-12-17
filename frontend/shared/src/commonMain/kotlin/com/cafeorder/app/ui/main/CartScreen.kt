@@ -37,6 +37,8 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                     Column(Modifier.fillMaxWidth().border(1.dp, Hairline, RoundedCornerShape(8.dp)).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(item.menu.name, style = MaterialTheme.typography.titleMedium)
+                        item.menu.availabilityLabel?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall) }
+                        item.menu.remainingStockLabel?.let { Text(it, color = Walnut, style = MaterialTheme.typography.bodySmall) }
                         if (state.checkoutBranch == null) {
                             state.branches.firstOrNull { it.id == item.menu.storeId }?.let {
                                 Text(it.name, style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -50,7 +52,7 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                             OutlinedButton(onClick = { state.removeConfiguredFromCart(item) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("-") }
                             Text("${item.quantity}", Modifier.padding(horizontal = 12.dp))
                             OutlinedButton(onClick = { state.addConfiguredToCart(item.menu, item.options, 1) },
-                                enabled = state.canOrderMenu(item.menu) && item.quantity < com.cafeorder.app.model.MAX_CART_QUANTITY,
+                                enabled = state.canAddMenu(item.menu) && item.quantity < com.cafeorder.app.model.MAX_CART_QUANTITY,
                                 modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(8.dp)) { Text("+") }
                         }
                     }

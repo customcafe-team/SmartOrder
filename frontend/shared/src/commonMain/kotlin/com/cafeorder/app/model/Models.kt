@@ -13,6 +13,8 @@ data class Branch(
 
 data class MenuCategory(val id: String, val name: String)
 
+enum class MenuSaleStatus { AVAILABLE, SOLD_OUT, STOPPED, UNKNOWN }
+
 data class MenuItem(
     val id: String,
     val categoryId: String,
@@ -22,7 +24,29 @@ data class MenuItem(
     val imageUrl: String? = null,
     val storeId: String? = null,
     val isAvailable: Boolean = true,
-)
+    val catalogId: String? = null,
+    val saleStatus: MenuSaleStatus = MenuSaleStatus.AVAILABLE,
+    val stockQuantity: Int? = null,
+    val catalogActive: Boolean = true,
+) {
+    val visibleInCatalog: Boolean
+        get() = catalogActive && saleStatus != MenuSaleStatus.STOPPED
+    val availabilityLabel: String?
+        get() = when {
+            !visibleInCatalog -> "판매 중지"
+            saleStatus == MenuSaleStatus.SOLD_OUT || stockQuantity == 0 -> "품절"
+            saleStatus == MenuSaleStatus.UNKNOWN -> "판매 상태 확인 필요"
+            !isAvailable -> "주문 불가"
+            else -> null
+        }
+
+    /** Only display a registered, positive stock count for a sellable menu. */
+    val remainingStockLabel: String?
+        get() = stockQuantity?.takeIf { it > 0 && canSupply(1) }?.let { "남은 수량 ${it}개" }
+
+    fun canSupply(quantity: Int): Boolean = quantity > 0 && visibleInCatalog && isAvailable &&
+        saleStatus == MenuSaleStatus.AVAILABLE && (stockQuantity == null || quantity <= stockQuantity)
+}
 
 data class CartItem(val menu: MenuItem, val quantity: Int = 1)
 

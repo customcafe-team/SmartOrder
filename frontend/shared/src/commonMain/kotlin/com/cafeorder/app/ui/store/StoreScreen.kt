@@ -66,10 +66,12 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(state.favoriteMenus, key = { it.id }) { menu ->
-                            MenuRow(menu, if (!menu.isAvailable) "판매 중지" else "담기", { state.menuDetail = menu },
-                                enabled = state.canOrderMenu(menu),
+                            MenuRow(menu, menu.availabilityLabel ?: if (state.canAddMenu(menu)) "담기" else "주문 불가", { state.menuDetail = menu },
+                                enabled = state.canAddMenu(menu),
+                                storeLabel = state.branches.firstOrNull { it.id == menu.storeId }?.name,
                                 isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
-                                onOpenDetails = { state.menuDetail = menu })
+                                onOpenDetails = { state.menuDetail = menu },
+                                useAddIcon = true)
                         }
                     }
                 }

@@ -28,6 +28,7 @@ fun MenuDetailScreen(
     onBack: () -> Unit,
     onConfirm: (MenuOptions, Int) -> Boolean,
     orderingEnabled: Boolean = true,
+    availableQuantity: Int = MAX_CART_QUANTITY,
 ) {
     var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
     var quantity by remember(menu.id) { mutableStateOf(1) }
@@ -49,6 +50,7 @@ fun MenuDetailScreen(
             Text(menu.name, style = MaterialTheme.typography.headlineSmall, color = Espresso)
             Text(menu.description, style = MaterialTheme.typography.bodyMedium, color = Muted)
             Text(menu.price.toWon(), style = MaterialTheme.typography.titleLarge, color = Espresso)
+            menu.remainingStockLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Walnut) }
             if (temperatures.isNotEmpty()) {
                 HorizontalDivider(color = Hairline)
                 Text("온도", style = MaterialTheme.typography.titleMedium)
@@ -102,17 +104,18 @@ fun MenuDetailScreen(
                 OutlinedButton(onClick = { quantity--; error = false }, enabled = quantity > 1,
                     shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp)) { Text("−") }
                 Text(quantity.toString(), Modifier.padding(horizontal = 16.dp))
-                OutlinedButton(onClick = { quantity++; error = false }, enabled = quantity < MAX_CART_QUANTITY,
+                OutlinedButton(onClick = { quantity++; error = false }, enabled = quantity < availableQuantity.coerceAtMost(MAX_CART_QUANTITY),
                     shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp)) { Text("+") }
             }
             Spacer(Modifier.height(8.dp))
         }
         HorizontalDivider(color = Hairline)
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (error) Text("같은 옵션의 상품은 최대 99개까지 담을 수 있어요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (!orderingEnabled || !menu.isAvailable) Text("현재 주문할 수 없는 메뉴예요.", color = Muted)
+            if (error) Text("재고 및 옵션별 최대 99개 제한을 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (!orderingEnabled || !menu.isAvailable) Text(menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted)
+            else if (quantity > availableQuantity) Text("장바구니에 담을 수 있는 재고가 부족해요.", color = Muted)
             Button(onClick = { if (!onConfirm(options, quantity)) error = true },
-                enabled = orderingEnabled && menu.isAvailable && validMenuOptions(menu, options), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = shape) {
+                enabled = orderingEnabled && menu.isAvailable && quantity <= availableQuantity && validMenuOptions(menu, options), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = shape) {
                 Text("${total.toWon()} 담기")
             }
         }
