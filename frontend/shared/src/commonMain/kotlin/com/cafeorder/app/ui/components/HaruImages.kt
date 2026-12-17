@@ -10,7 +10,8 @@ import com.cafeorder.app.shared.generated.resources.*
 
 /** Shared, bundled brand assets; no network or platform-specific image loader. */
 enum class HaruAsset {
-    INTERIOR, CART_EMPTY, PROFILE, LOGO, GROUP, STOREFRONT, SEASONAL, COFFEE_CAKE
+    INTERIOR, CART_EMPTY, PROFILE, LOGO, GROUP, STOREFRONT,
+    SEASONAL_1, SEASONAL_2, SEASONAL_3, COFFEE_CAKE
 }
 
 @Composable
@@ -28,7 +29,9 @@ fun HaruImage(
         HaruAsset.LOGO -> Res.drawable.haru_logo
         HaruAsset.GROUP -> Res.drawable.haru_group
         HaruAsset.STOREFRONT -> Res.drawable.haru_storefront
-        HaruAsset.SEASONAL -> Res.drawable.haru_seasonal
+        HaruAsset.SEASONAL_1 -> Res.drawable.haru_seasonal1
+        HaruAsset.SEASONAL_2 -> Res.drawable.haru_seasonal2
+        HaruAsset.SEASONAL_3 -> Res.drawable.haru_seasonal3
         HaruAsset.COFFEE_CAKE -> Res.drawable.haru_coffee_cake
     }
     Image(

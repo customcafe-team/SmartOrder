@@ -1,5 +1,12 @@
 package com.cafeorder.app.ui.menu
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+
+import com.cafeorder.app.model.MenuItem
+import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.toWon
+
 import com.cafeorder.app.ui.components.HaruAsset
 import com.cafeorder.app.ui.components.HaruImage
 import androidx.compose.ui.draw.clip
@@ -38,6 +45,13 @@ import androidx.compose.ui.semantics.semantics
 import com.cafeorder.app.AppState
 import com.cafeorder.app.ui.components.MenuRow
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
 @Composable
 fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit) {
@@ -51,6 +65,15 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 modifier = Modifier.weight(1f))
             CartIconButton(state.cartCount, onOpenCart)
         }
+
+        if (state.menuQuery.isBlank() ) {
+            SeasonalBannerCarousel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+            )
+        }
+
         BranchDropdown(state, onChangeBranch)
         if (state.isLoadingBranches) {
             Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
@@ -75,28 +98,46 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
             }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
             if (state.isLoadingMenus) {
-                item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", Modifier.padding(20.dp), color = Muted) }
+                item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", color = Muted) }
             } else if (state.menuLoadError != null) {
                 item(key = "menu-error") {
-                    Column(Modifier.padding(20.dp)) {
+                    Column {
                         Text(state.menuLoadError.orEmpty(), color = Muted)
                         TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
                     }
                 }
             } else if (state.filteredMenus.isEmpty()) {
-                item(key = "menu-empty") { Text("표시할 메뉴가 없어요.", Modifier.padding(20.dp), color = Muted) }
-            }
-            if (state.menuQuery.isBlank() && state.selectedCategoryId == state.categories.firstOrNull()?.id) {
-                item(key = "haru-seasonal-banner") {
-                    HaruImage(
-                        HaruAsset.SEASONAL,
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-                            .aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-                        "싱그러운 여름 신메뉴 — Berry & Matcha Blossom",
-                        ContentScale.Fit,
-                    )
+                item(key = "menu-empty") { Text("표시할 메뉴가 없어요.", color = Muted) }
+            } else {
+                items(state.filteredMenus.chunked(2)) { rowMenus ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowMenus.forEach { menu ->
+                            MenuGridCard(
+                                menu = menu,
+                                modifier = Modifier.weight(1f),
+                                isFavorite = state.isMenuFavorite(menu.id),
+                                onToggleFavorite = {
+                                    if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
+                                    else onLoginRequired()
+                                },
+                                onAction = { state.menuDetail = menu },
+                                onOpenDetails = { state.menuDetail = menu },
+                            )
+                        }
+                        // 메뉴가 홀수 개일 때 오른쪽 빈 자리 균형 맞추기
+                        if (rowMenus.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
             items(state.filteredMenus, key = { it.id }) { menu ->
@@ -129,6 +170,13 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
                 cursorBrush = SolidColor(Espresso),
                 decorationBox = { innerTextField ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "메뉴를 검색해보세요",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Muted,
+                            )
+                        }
                         innerTextField()
                     }
                 },
@@ -151,11 +199,13 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
 /** 매장명 옆 화살표로 검색 가능한 전체 매장 목록을 연다. */
 @Composable
 private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 4.dp)) {
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp)) {
         TextButton(
             onClick = onChangeBranch,
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-            modifier = Modifier.semantics { contentDescription = "주문 지점 변경" },
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .semantics { contentDescription = "주문 지점 변경" },
         ) {
             Text(state.selectedBranch?.name ?: "매장 선택", style = MaterialTheme.typography.titleMedium, color = Espresso)
             Spacer(Modifier.width(8.dp))
@@ -189,6 +239,133 @@ private fun CartIconButton(count: Int, onClick: () -> Unit) {
                     modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp),
                     containerColor = Espresso, contentColor = Paper,
                 ) { Text(if (count > 99) "99+" else count.toString()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
+    val banners = remember {
+        listOf(
+            HaruAsset.SEASONAL_1 to "싱그러운 여름 신메뉴 — Berry & Matcha Blossom",
+            HaruAsset.SEASONAL_2 to "시원한 코코넛 콜드브루 — Iced Coconut Cold Brew & Fruit Tart",
+            HaruAsset.SEASONAL_3 to "갓 구운 스콘과 향긋한 밀크티 — Warm Butter Scone & Earl Grey",
+        )
+    }
+    val pagerState = rememberPagerState(pageCount = { banners.size })
+
+    // 3.5초마다 다음 배너로 자동 전환
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3000L)
+            if (!pagerState.isScrollInProgress) {
+                val nextPage = (pagerState.currentPage + 1) % banners.size
+                pagerState.animateScrollToPage(nextPage)
+            }
+        }
+    }
+
+    Box(modifier = modifier) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2.9f),
+        ) { page ->
+            val (asset, description) = banners[page]
+            HaruImage(
+                asset = asset,
+                modifier = Modifier.fillMaxSize(),
+                contentDescription = description,
+                contentScale = ContentScale.Crop,
+            )
+        }
+
+        // 하단 중앙 인디케이터 점
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(banners.size) { index ->
+                val isSelected = pagerState.currentPage == index
+                Box(
+                    modifier = Modifier
+                        .size(if (isSelected) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) Espresso else Paper.copy(alpha = 0.7f)),
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun MenuGridCard(
+    menu: MenuItem, // 프로젝트의 메뉴 모델 클래스명으로 맞추세요
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAction: () -> Unit,
+    onOpenDetails: () -> Unit,
+) {
+    Column(modifier = modifier.clickable(onClick = onOpenDetails)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Hairline, RoundedCornerShape(12.dp)),
+        ) {
+            MenuThumbnail(menu, Modifier.fillMaxSize()) // 기존 메뉴 이미지 컴포저블 이름에 맞추세요
+
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(32.dp)
+                    .background(Paper.copy(alpha = 0.85f), CircleShape),
+            ) {
+                Text(
+                    text = if (isFavorite) "♥" else "♡",
+                    color = if (isFavorite) Espresso else Muted,
+                    fontSize = 15.sp,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            text = menu.name,
+            style = MaterialTheme.typography.titleSmall,
+            color = Espresso,
+            maxLines = 1,
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "${menu.price}원",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Espresso,
+            )
+            Surface(
+                onClick = onAction,
+                shape = RoundedCornerShape(6.dp),
+                color = Espresso,
+            ) {
+                Text(
+                    text = "담기",
+                    color = Paper,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
         }
     }
