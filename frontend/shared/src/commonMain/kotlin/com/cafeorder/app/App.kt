@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.Column
+import com.cafeorder.app.ui.store.FavoriteSyncStatus
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,12 +41,22 @@ fun App() {
         val sessionStatus = auth?.sessionStatus?.collectAsState()?.value
         val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
         val userId = user?.id
+        val favoriteScope = rememberCoroutineScope()
         val state = remember(storage, userId) {
             AppState(LocalCafeRepository.forAccount(storage, userId), fetchRemoteMenus = {
                 checkNotNull(auth) { "Supabase configuration missing" }.loadMenus()
             }, fetchRemoteBranches = {
                 checkNotNull(auth) { "Supabase configuration missing" }.loadStores()
-            }).apply { currentTab = MainTab.MY }
+            }, remoteFavorites = userId?.let { checkNotNull(auth).favoritesFor(it) },
+                favoriteScope = favoriteScope).apply { currentTab = MainTab.MY }
+        }
+        DisposableEffect(state) {
+            onDispose { state.cancelFavoriteRequests() }
+        }
+        LaunchedEffect(state, state.currentTab) {
+            if (userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE)) {
+                state.refreshFavorites()
+            }
         }
         LaunchedEffect(state, sessionStatus == SessionStatus.Initializing) {
             if (sessionStatus != SessionStatus.Initializing) {
@@ -81,48 +95,53 @@ fun App() {
         // Do not display the demo membership barcode as a real user's barcode.
         ObserveBranchLocation(state::applyCurrentLocation)
         Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                when (val route = backStack.last()) {
-                    Route.BranchSelect -> BranchSelectScreen(
-                        state,
-                        onSelected = { state.currentTab = MainTab.MENU; reset(Route.Main) },
-                        onBack = if (backStack.size > 1) ::pop else null,
-                        onOpenFavorites = {
-                            if (userId == null) openAuth() else {
-                                state.favoriteTab = FavoriteTab.STORE
-                                state.currentTab = MainTab.STORE
-                                reset(Route.Main)
-                            }
-                        },
-                        onLoginRequired = ::openAuth,
-                    )
-                    Route.Main -> MainScreen(
-                        state,
-                        auth = auth,
-                        sessionStatus = sessionStatus,
-                        onOpenCart = { push(Route.Cart) },
-                        onOpenGroup = { if (userId != null) push(Route.GroupDetail(it)) else openAuth() },
-                        onChangeBranch = { push(Route.BranchSelect) },
-                        accountProfile = profile,
-                        profileLoading = profileLoading,
-                        profileError = profileError,
-                        onLoginRequired = ::openAuth,
-                        onOpenSettings = { push(Route.Settings) },
-                    )
-                    Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() })
-                    Route.Settings -> SettingsScreen(
-                        state, sessionStatus, profile, profileLoading, profileError,
-                        onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
-                    )
-                    Route.Cart -> CartScreen(state, onBack = ::pop)
-                    is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
-                        GroupDetailScreen(state, route.groupId, onBack = ::pop)
-                    } else {
-                        com.cafeorder.app.ui.profile.MemberAccessScreen(
-                            if (userId == null) "그룹" else "그룹 정보를 불러올 수 없어요",
-                            userId == null, sessionStatus == SessionStatus.Initializing, auth != null,
-                            onLoginRequired = ::openAuth, onBack = ::pop,
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect)) {
+                    FavoriteSyncStatus(state)
+                }
+                Box(Modifier.weight(1f).fillMaxSize()) {
+                    when (val route = backStack.last()) {
+                        Route.BranchSelect -> BranchSelectScreen(
+                            state,
+                            onSelected = { state.currentTab = MainTab.MENU; reset(Route.Main) },
+                            onBack = if (backStack.size > 1) ::pop else null,
+                            onOpenFavorites = {
+                                if (userId == null) openAuth() else {
+                                    state.favoriteTab = FavoriteTab.STORE
+                                    state.currentTab = MainTab.STORE
+                                    reset(Route.Main)
+                                }
+                            },
+                            onLoginRequired = ::openAuth,
                         )
+                        Route.Main -> MainScreen(
+                            state,
+                            auth = auth,
+                            sessionStatus = sessionStatus,
+                            onOpenCart = { push(Route.Cart) },
+                            onOpenGroup = { if (userId != null) push(Route.GroupDetail(it)) else openAuth() },
+                            onChangeBranch = { push(Route.BranchSelect) },
+                            accountProfile = profile,
+                            profileLoading = profileLoading,
+                            profileError = profileError,
+                            onLoginRequired = ::openAuth,
+                            onOpenSettings = { push(Route.Settings) },
+                        )
+                        Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() })
+                        Route.Settings -> SettingsScreen(
+                            state, sessionStatus, profile, profileLoading, profileError,
+                            onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
+                        )
+                        Route.Cart -> CartScreen(state, onBack = ::pop)
+                        is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
+                            GroupDetailScreen(state, route.groupId, onBack = ::pop)
+                        } else {
+                            com.cafeorder.app.ui.profile.MemberAccessScreen(
+                                if (userId == null) "그룹" else "그룹 정보를 불러올 수 없어요",
+                                userId == null, sessionStatus == SessionStatus.Initializing, auth != null,
+                                onLoginRequired = ::openAuth, onBack = ::pop,
+                            )
+                        }
                     }
                 }
             }

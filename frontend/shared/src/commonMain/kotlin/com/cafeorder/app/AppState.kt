@@ -8,6 +8,12 @@ import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.data.branchesByDistance
 import com.cafeorder.app.model.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.cafeorder.app.repository.FavoriteRepository
+import com.cafeorder.app.repository.FavoriteSnapshot
+import com.cafeorder.app.repository.FavoriteTarget
 
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
@@ -27,6 +33,8 @@ class AppState(
     private val repository: LocalCafeRepository = LocalCafeRepository(),
     private val fetchRemoteMenus: (suspend () -> List<MenuItem>)? = null,
     private val fetchRemoteBranches: (suspend () -> List<Branch>)? = null,
+    private val remoteFavorites: FavoriteRepository? = null,
+    private val favoriteScope: CoroutineScope? = null,
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -53,8 +61,10 @@ class AppState(
             val fetched = fetch()
             val previousId = branchSelection?.id
             branches = fetched
-            favoriteBranchIds.clear()
-            favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(fetched))
+            if (remoteFavorites == null) {
+                favoriteBranchIds.clear()
+                favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(fetched))
+            }
             val restored = fetched.firstOrNull { it.id == previousId } ?: repository.loadSavedBranch(fetched)
             if (previousId == null && restored != null) manuallySelectedBranch = true
             branchSelection = restored ?: (if (currentLocation != null) {
@@ -91,8 +101,10 @@ class AppState(
         try {
             val fetched = fetch()
             menus = fetched
-            favoriteMenuIds.clear()
-            favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(fetched))
+            if (remoteFavorites == null) {
+                favoriteMenuIds.clear()
+                favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(fetched))
+            }
             cart.clear()
             cart.addAll(repository.loadCart(fetched))
             menuDetail = menuDetail?.let { old -> fetched.firstOrNull { it.id == old.id } }
@@ -152,14 +164,25 @@ class AppState(
                 it.name.contains(menuQuery.trim(), ignoreCase = true)
         }
 
-    // ---- 찜 목록 (서버 연동 전 기기 내 저장) ----
+    // ---- 찜 목록 (실계정은 서버 데이터만 사용) ----
     var favoriteTab by mutableStateOf(FavoriteTab.MENU)
     private val favoriteMenuIds = mutableStateListOf<String>()
     private val favoriteBranchIds = mutableStateListOf<String>()
 
+    var favoritesReady by mutableStateOf(remoteFavorites == null)
+        private set
+    var favoritesBusy by mutableStateOf(false)
+        private set
+    var favoritesError by mutableStateOf<String?>(null)
+        private set
+    private var favoriteJob: Job? = null
+
     init {
-        favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(menus))
-        favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(branches))
+        require(remoteFavorites == null || favoriteScope != null)
+        if (remoteFavorites == null) {
+            favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(menus))
+            favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(branches))
+        }
         cart.addAll(repository.loadCart(menus))
     }
 
@@ -171,14 +194,76 @@ class AppState(
 
     fun toggleMenuFavorite(id: String) {
         if (!canUseMemberFeatures || !menuCatalogLoaded || isLoadingMenus) return
+        if (remoteFavorites != null) {
+            if (menus.any { it.id == id }) changeRemoteFavorite(FavoriteTarget.MENU, id)
+            return
+        }
         if (!favoriteMenuIds.remove(id) && menus.any { it.id == id }) favoriteMenuIds.add(id)
         repository.saveFavoriteMenuIds(favoriteMenuIds)
     }
 
     fun toggleBranchFavorite(id: String) {
         if (!canUseMemberFeatures || isLoadingBranches || branchLoadError != null) return
+        if (remoteFavorites != null) {
+            if (branches.any { it.id == id }) changeRemoteFavorite(FavoriteTarget.STORE, id)
+            return
+        }
         if (!favoriteBranchIds.remove(id) && branches.any { it.id == id }) favoriteBranchIds.add(id)
         repository.saveFavoriteBranchIds(favoriteBranchIds)
+    }
+
+    /** Call on sign-in, entering the favorites tab, or an explicit retry. */
+    fun refreshFavorites() = runFavoriteRequest(null, null)
+
+    private fun changeRemoteFavorite(target: FavoriteTarget, id: String) {
+        // After a failed read/write, refresh before allowing another mutation.
+        if (!favoritesReady) {
+            refreshFavorites()
+            return
+        }
+        runFavoriteRequest(target, id)
+    }
+
+    private fun applyFavorites(snapshot: FavoriteSnapshot) {
+        favoriteMenuIds.clear()
+        favoriteMenuIds.addAll(snapshot.menuIds)
+        favoriteBranchIds.clear()
+        favoriteBranchIds.addAll(snapshot.storeIds)
+        favoritesReady = true
+    }
+
+    private fun runFavoriteRequest(target: FavoriteTarget?, id: String?) {
+        val remote = remoteFavorites ?: return
+        val scope = favoriteScope ?: return
+        if (!canUseMemberFeatures || favoritesBusy) return
+        favoritesBusy = true
+        favoritesError = null
+        favoriteJob = scope.launch {
+            try {
+                if (target != null && id != null) {
+                    val selected = if (target == FavoriteTarget.MENU) isMenuFavorite(id) else isBranchFavorite(id)
+                    remote.setFavorite(target, id, !selected)
+                    val confirmed = remote.load()
+                    check(confirmed.contains(target, id) == !selected)
+                    applyFavorites(confirmed)
+                } else {
+                    applyFavorites(remote.load())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed response may have followed a successful server write.
+                // Never retry the mutation blindly; reload authoritative state first.
+                favoritesReady = false
+                favoritesError = "찜 정보를 동기화하지 못했어요. 다시 조회해 주세요."
+            } finally {
+                favoritesBusy = false
+            }
+        }
+    }
+
+    fun cancelFavoriteRequests() {
+        favoriteJob?.cancel()
     }
 
     // ---- 장바구니 ----
