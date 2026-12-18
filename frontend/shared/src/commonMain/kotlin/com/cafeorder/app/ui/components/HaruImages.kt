@@ -26,7 +26,7 @@ fun HaruImage(
         HaruAsset.INTERIOR -> Res.drawable.haru_interior
         HaruAsset.CART_EMPTY -> Res.drawable.haru_cart_empty
         HaruAsset.PROFILE -> Res.drawable.haru_profile
-        HaruAsset.LOGO -> Res.drawable.haru_logo
+        HaruAsset.LOGO -> Res.drawable.siso_splash_logo
         HaruAsset.GROUP -> Res.drawable.haru_group
         HaruAsset.STOREFRONT -> Res.drawable.haru_storefront
         HaruAsset.SEASONAL_1 -> Res.drawable.haru_seasonal1

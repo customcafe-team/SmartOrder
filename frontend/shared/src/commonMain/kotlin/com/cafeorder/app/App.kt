@@ -1,6 +1,17 @@
 package com.cafeorder.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.cafeorder.app.shared.generated.resources.Res
+import com.cafeorder.app.shared.generated.resources.siso_splash_logo
+import org.jetbrains.compose.resources.painterResource
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -48,6 +59,24 @@ import kotlinx.coroutines.launch
 @Composable
 fun App() {
     AppTheme {
+        var showSplash by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            delay(1500L)
+            showSplash = false
+        }
+        if (showSplash) {
+            Surface(Modifier.fillMaxSize(), color = Color(0xFFFDF9F5)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(Res.drawable.siso_splash_logo),
+                        contentDescription = "siso coffee",
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.74f),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+            return@AppTheme
+        }
         val storage = rememberCafeLocalStore()
         val auth = remember { CafeAuthRepository.instance }
         val sessionStatus = auth?.sessionStatus?.collectAsState()?.value

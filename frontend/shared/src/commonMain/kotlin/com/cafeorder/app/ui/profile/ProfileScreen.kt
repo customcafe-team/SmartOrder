@@ -152,8 +152,8 @@ private fun GuestProfile(configured: Boolean, onLogin: () -> Unit, onSignUp: () 
     ) {
         HaruImage(HaruAsset.PROFILE, Modifier.size(76.dp).clip(CircleShape),
             contentDescription = null, contentScale = ContentScale.Fit)
-        Text("CAFE HARU", color = Walnut, style = MaterialTheme.typography.labelLarge)
-        Text("하루커피와 함께하세요!", color = Espresso,
+        Text("siso coffee", color = Walnut, style = MaterialTheme.typography.labelLarge)
+        Text("시소커피와 함께하세요!", color = Espresso,
             style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text("로그인하고 주문 내역, 찜, 그룹 서비스를 이용해 보세요.", color = Muted,
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
@@ -168,7 +168,7 @@ private fun GuestProfile(configured: Boolean, onLogin: () -> Unit, onSignUp: () 
     }
     if (!configured) Text("현재 로그인 서비스를 이용할 수 없어요.", color = Muted)
     HorizontalDivider(color = Hairline)
-    Text("하루의 시작, 하루커피.", color = Muted, style = MaterialTheme.typography.bodySmall,
+    Text("하루의 시작, 시소커피.", color = Muted, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
 }
 

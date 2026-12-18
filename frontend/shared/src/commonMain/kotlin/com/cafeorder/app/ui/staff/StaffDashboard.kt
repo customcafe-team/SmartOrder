@@ -45,7 +45,7 @@ private enum class StaffTab(val label: String) { ORDERS("현재 주문"), STORE(
 fun AccountVerificationScreen(loading: Boolean, signingOut: Boolean, notice: String?, onRetry: () -> Unit, onSignOut: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("CAFE HARU", color = Walnut)
+            Text("siso coffee", color = Walnut)
             if (loading) CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
             Text(if (loading) "계정 권한 확인 중" else "계정 정보를 확인할 수 없어요", style = MaterialTheme.typography.titleLarge)
             if (!loading) {
@@ -144,7 +144,7 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
 private fun StaffDashboardHeader(tab: StaffTab, storeName: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("CAFE HARU · STAFF", color = Walnut, style = MaterialTheme.typography.labelLarge)
+        Text("siso coffee · STAFF", color = Walnut, style = MaterialTheme.typography.labelLarge)
         Text(tab.label, style = MaterialTheme.typography.headlineSmall)
         Column(Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(14.dp)) {
             Text("담당 매장", color = Muted, style = MaterialTheme.typography.labelMedium)

@@ -143,7 +143,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                                 val shape = RoundedCornerShape(8.dp)
                                 Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Hairline, shape)) {
                                     HaruImage(HaruAsset.STOREFRONT,
-                                        Modifier.fillMaxWidth().aspectRatio(2.5f), "하루커피 브랜드 이미지")
+                                        Modifier.fillMaxWidth().aspectRatio(2.5f), "시소커피 브랜드 이미지")
                                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
