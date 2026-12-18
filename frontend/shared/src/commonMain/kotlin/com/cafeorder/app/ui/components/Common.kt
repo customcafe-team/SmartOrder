@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
@@ -107,6 +109,7 @@ fun RefreshableContent(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    contentScrollConnection: NestedScrollConnection? = null,
     content: @Composable () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
@@ -133,7 +136,8 @@ fun RefreshableContent(
     ) {
         // Keep the touch surface stationary across the entire page, including the header
         // and the gap exposed by pulling. Child lists still handle their own scrolling.
-        Box(Modifier.fillMaxSize().scrollable(
+        val contentScroll = contentScrollConnection?.let { Modifier.nestedScroll(it) } ?: Modifier
+        Box(Modifier.fillMaxSize().then(contentScroll).scrollable(
             state = pageDragState,
             orientation = Orientation.Vertical,
         )) {
@@ -262,20 +266,36 @@ fun FavoriteButton(selected: Boolean, onToggle: () -> Unit, itemName: String, mo
 
 /** Menu-list action: keep option selection and unavailable-state handling at the caller. */
 @Composable
-fun MenuAddIconButton(menuName: String, onClick: () -> Unit) {
+fun MenuAddIconButton(menuName: String, onClick: () -> Unit, inCart: Boolean = false) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).semantics { contentDescription = "$menuName 담기" },
+        modifier = Modifier.size(48.dp).semantics {
+            contentDescription = if (inCart) "$menuName 장바구니에 담김, 메뉴 옵션 보기" else "$menuName 담기"
+        },
     ) {
         Canvas(Modifier.size(28.dp)) {
             val stroke = 1.5.dp.toPx()
+            val radius = size.minDimension / 2 - stroke / 2
             val arm = size.width * 0.17f
-            drawCircle(Espresso, radius = size.minDimension / 2 - stroke / 2,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
-            drawLine(Espresso, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y),
-                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(Espresso, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm),
-                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawCircle(if (inCart) Espresso else Paper, radius = radius)
+            if (inCart) {
+                val check = Path().apply {
+                    moveTo(size.width * .28f, size.height * .50f)
+                    lineTo(size.width * .43f, size.height * .65f)
+                    lineTo(size.width * .72f, size.height * .35f)
+                }
+                drawPath(check, Paper, style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 2.dp.toPx(), cap = StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ))
+            } else {
+                drawCircle(Espresso, radius = radius,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+                drawLine(Espresso, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y),
+                    strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(Espresso, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm),
+                    strokeWidth = stroke, cap = StrokeCap.Round)
+            }
         }
     }
 }
@@ -292,6 +312,7 @@ fun MenuRow(
     onOpenDetails: (() -> Unit)? = null,
     storeLabel: String? = null,
     useAddIcon: Boolean = false,
+    inCart: Boolean = false,
 ) {
     Row(
         modifier
@@ -319,8 +340,8 @@ fun MenuRow(
             if (onToggleFavorite != null) {
                 FavoriteButton(isFavorite, onToggleFavorite, menu.name)
             }
-            if (useAddIcon && enabled) {
-                MenuAddIconButton(menu.name, onAction)
+            if (useAddIcon && (enabled || inCart)) {
+                MenuAddIconButton(menu.name, onAction, inCart = inCart)
             } else {
                 Button(
                     onClick = onAction,

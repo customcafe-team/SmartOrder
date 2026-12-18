@@ -1,5 +1,9 @@
 package com.cafeorder.app.repository
 
+import com.cafeorder.app.model.MAX_CART_QUANTITY
+import com.cafeorder.app.model.MenuOptions
+import com.cafeorder.app.model.ServerCartItem
+import com.cafeorder.app.model.toCartJson
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
@@ -10,12 +14,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-data class CartItem(
-    val id: String,
-    val menuId: String,
-    val quantity: Int,
-)
-
 data class CreatedOrderResult(
     val orderId: String,
     val totalAmount: Int,
@@ -24,10 +22,10 @@ data class CreatedOrderResult(
 )
 
 interface OrderRepository {
-    suspend fun loadCart(): List<CartItem>
-    suspend fun addToCart(menuId: String, quantity: Int = 1)
-    suspend fun removeFromCart(cartItemId: String)
-    suspend fun clearCart()
+    suspend fun loadCart(): List<ServerCartItem>
+    suspend fun insertCartItem(menuId: String, options: MenuOptions, quantity: Int, unitPrice: Int): ServerCartItem
+    suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem
+    suspend fun removeCartItem(previous: ServerCartItem)
     suspend fun createPersonalOrder(
         storeId: String,
         pickupMode: String = "PICKUP",
@@ -37,17 +35,13 @@ interface OrderRepository {
 }
 
 @Serializable
-private data class CartItemRow(
-    val id: String,
-    @SerialName("menu_id") val menuId: String,
-    val quantity: Int,
-)
+private data class DeletedCartItem(val id: String)
 
 @Serializable
 private data class CreatePersonalOrderRpcResult(
     @SerialName("order_id") val orderId: String,
-    @SerialName("total_amount") val totalAmount: Int = 0,
-    val status: String = "PAID",
+    @SerialName("total_amount") val totalAmount: Int,
+    val status: String,
     val duplicate: Boolean = false,
 )
 
@@ -61,63 +55,76 @@ class SupabaseOrderRepository(
         check(client.auth.currentSessionOrNull()?.user?.id == userId) { "Account changed" }
     }
 
-    override suspend fun loadCart(): List<CartItem> {
-        requireOwnSession()
-        val rows = client.from("cart_items")
-            .select(columns = Columns.list("id", "menu_id", "quantity")) {
-                filter { eq("user_id", userId) }
-            }.decodeList<CartItemRow>()
-        requireOwnSession()
-        return rows.map { CartItem(id = it.id, menuId = it.menuId, quantity = it.quantity) }
-    }
+    private val cartColumns = Columns.list("id", "user_id", "menu_id", "selected_options", "quantity", "unit_price", "created_at")
 
-    override suspend fun addToCart(menuId: String, quantity: Int) {
+    override suspend fun loadCart(): List<ServerCartItem> {
         requireOwnSession()
-        require(menuId.isNotBlank())
-        require(quantity > 0) { "수량은 1개 이상이어야 합니다." }
-
-        // 같은 메뉴가 이미 장바구니에 있으면 수량 합산, 없으면 새로 추가
-        val existing = client.from("cart_items")
-            .select(columns = Columns.list("id", "menu_id", "quantity")) {
-                filter {
-                    eq("user_id", userId)
-                    eq("menu_id", menuId)
-                }
-            }.decodeList<CartItemRow>().firstOrNull()
-
-        if (existing != null) {
-            client.from("cart_items").update(buildJsonObject {
-                put("quantity", existing.quantity + quantity)
-            }) {
-                filter { eq("id", existing.id) }
-            }
-        } else {
-            client.from("cart_items").insert(buildJsonObject {
-                put("user_id", userId)
-                put("menu_id", menuId)
-                put("quantity", quantity)
-            })
-        }
-        requireOwnSession()
-    }
-
-    override suspend fun removeFromCart(cartItemId: String) {
-        requireOwnSession()
-        client.from("cart_items").delete {
-            filter {
-                eq("id", cartItemId)
-                eq("user_id", userId)
-            }
-        }
-        requireOwnSession()
-    }
-
-    override suspend fun clearCart() {
-        requireOwnSession()
-        client.from("cart_items").delete {
+        val rows = client.from("cart_items").select(columns = cartColumns) {
             filter { eq("user_id", userId) }
-        }
+        }.decodeList<ServerCartItem>()
         requireOwnSession()
+        check(rows.all { it.userId == userId } && rows.map { it.id }.distinct().size == rows.size)
+        return rows
+    }
+
+    override suspend fun insertCartItem(
+        menuId: String, options: MenuOptions, quantity: Int, unitPrice: Int,
+    ): ServerCartItem {
+        requireOwnSession()
+        require(menuId.isNotBlank() && quantity in 1..MAX_CART_QUANTITY && unitPrice >= 0)
+        val json = options.toCartJson()
+        val saved = client.from("cart_items").insert(buildJsonObject {
+            put("user_id", userId)
+            put("menu_id", menuId)
+            put("selected_options", json)
+            put("quantity", quantity)
+            // Cart display snapshot only; the order server must calculate authoritative prices.
+            put("unit_price", unitPrice)
+        }) { select(cartColumns) }.decodeList<ServerCartItem>().single()
+        requireOwnSession()
+        check(saved.userId == userId && saved.menuId == menuId && saved.quantity == quantity &&
+            saved.unitPrice == unitPrice && saved.selectedOptions == json)
+        return saved
+    }
+
+    override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem {
+        requireOwnSession()
+        require(previous.userId == userId && quantity in 1..MAX_CART_QUANTITY && unitPrice >= 0)
+        val saved = client.from("cart_items").update(buildJsonObject {
+            put("quantity", quantity)
+            put("unit_price", unitPrice)
+        }) {
+            // Compare the previous row so a concurrent device's quantity change is not overwritten.
+            filter {
+                eq("id", previous.id)
+                eq("user_id", userId)
+                eq("menu_id", previous.menuId)
+                eq("quantity", previous.quantity)
+                eq("unit_price", previous.unitPrice)
+            }
+            select(cartColumns)
+        }.decodeList<ServerCartItem>().single()
+        requireOwnSession()
+        check(saved.id == previous.id && saved.userId == userId && saved.menuId == previous.menuId &&
+            saved.selectedOptions == previous.selectedOptions && saved.quantity == quantity && saved.unitPrice == unitPrice)
+        return saved
+    }
+
+    override suspend fun removeCartItem(previous: ServerCartItem) {
+        requireOwnSession()
+        require(previous.userId == userId)
+        val deleted = client.from("cart_items").delete {
+            filter {
+                eq("id", previous.id)
+                eq("user_id", userId)
+                eq("menu_id", previous.menuId)
+                eq("quantity", previous.quantity)
+                eq("unit_price", previous.unitPrice)
+            }
+            select(Columns.list("id"))
+        }.decodeList<DeletedCartItem>().single()
+        requireOwnSession()
+        check(deleted.id == previous.id)
     }
 
     override suspend fun createPersonalOrder(

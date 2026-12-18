@@ -121,7 +121,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                                     storeLabel = state.branches.firstOrNull { it.id == menu.storeId }?.name,
                                     isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
                                     onOpenDetails = { state.menuDetail = menu },
-                                    useAddIcon = true)
+                                    useAddIcon = true, inCart = state.isMenuInCart(menu.id))
                             }
                         }
                     }

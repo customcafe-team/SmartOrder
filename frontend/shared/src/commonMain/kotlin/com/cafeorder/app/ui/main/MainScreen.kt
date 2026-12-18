@@ -63,7 +63,7 @@ fun MainScreen(
                 onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                 onBack = { state.menuDetail = null },
                 onConfirm = { options, quantity ->
-                    state.addConfiguredToCart(menu, options, quantity).also { success ->
+                    state.addConfiguredToCartSynced(menu, options, quantity).also { success ->
                         if (success) state.menuDetail = null
                     }
                 },
