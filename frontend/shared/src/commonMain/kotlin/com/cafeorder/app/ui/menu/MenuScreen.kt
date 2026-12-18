@@ -1,11 +1,11 @@
 package com.cafeorder.app.ui.menu
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.cafeorder.app.ui.components.FavoriteButton
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.MenuAddIconButton
+import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.components.toWon
 
 import com.cafeorder.app.ui.components.HaruAsset
@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.cafeorder.app.AppState
-import com.cafeorder.app.ui.components.MenuRow
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.pager.HorizontalPager
@@ -57,95 +56,97 @@ import kotlinx.coroutines.delay
 @Composable
 fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit) {
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MenuSearchLine(state.menuQuery, onQueryChange = { state.menuQuery = it },
-                modifier = Modifier.weight(1f))
-            CartIconButton(state.cartCount, onOpenCart)
+    var refreshing by remember(state) { mutableStateOf(false) }
+    val loading = refreshing || state.isLoadingMenus || state.isLoadingBranches
+    fun refresh() {
+        if (refreshing || state.isLoadingMenus || state.isLoadingBranches) return
+        refreshing = true
+        scope.launch {
+            try {
+                state.loadBranches()
+                state.loadMenus()
+            } finally { refreshing = false }
         }
+    }
+    RefreshableContent(
+        refreshing = loading,
+        onRefresh = ::refresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuSearchLine(state.menuQuery, onQueryChange = { state.menuQuery = it },
+                    modifier = Modifier.weight(1f))
+                CartIconButton(state.cartCount, onOpenCart)
+            }
 
-        if (state.menuQuery.isBlank() ) {
-            SeasonalBannerCarousel(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp),
-            )
-        }
-
-        BranchDropdown(state, onChangeBranch)
-        if (state.isLoadingBranches) {
-            Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
-        } else if (state.branchLoadError != null) {
-            Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = 20.dp), color = Muted)
-            TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
-        } else if (state.selectedBranch?.isOpen == false) {
-            Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
-        }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(state.categories, key = { it.id }) { c ->
-                FilterChip(
-                    selected = state.selectedCategoryId == c.id,
-                    onClick = { state.selectedCategoryId = c.id },
-                    label = { Text(c.name) },
-                    shape = RoundedCornerShape(6.dp),
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper),
+            if (state.menuQuery.isBlank() ) {
+                SeasonalBannerCarousel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
                 )
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { scope.launch { state.loadMenus() } }, enabled = !state.isLoadingMenus) { Text("메뉴 새로고침") }
-        }
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (state.isLoadingMenus) {
-                item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", color = Muted) }
-            } else if (state.menuLoadError != null) {
-                item(key = "menu-error") {
-                    Column {
-                        Text(state.menuLoadError.orEmpty(), color = Muted)
-                        TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
-                    }
-                }
-            } else if (state.filteredMenus.isEmpty()) {
-                item(key = "menu-empty") { Text("표시할 메뉴가 없어요.", color = Muted) }
-            } else {
-                items(state.filteredMenus.chunked(2)) { rowMenus ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        rowMenus.forEach { menu ->
-                            MenuGridCard(
-                                menu = menu,
-                                modifier = Modifier.weight(1f),
-                                isFavorite = state.isMenuFavorite(menu.id),
-                                orderingEnabled = state.canAddMenu(menu),
-                                onToggleFavorite = {
-                                    if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
-                                    else onLoginRequired()
-                                },
-                                onAction = { state.menuDetail = menu },
-                                onOpenDetails = { state.menuDetail = menu },
-                            )
-                        }
-                        // 메뉴가 홀수 개일 때 오른쪽 빈 자리 균형 맞추기
-                        if (rowMenus.size == 1) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
+
+            BranchDropdown(state, onChangeBranch)
+            if (state.isLoadingBranches) {
+                Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
+            } else if (state.branchLoadError != null) {
+                Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = 20.dp), color = Muted)
+                TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
+            } else if (state.selectedBranch?.isOpen == false) {
+                Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.categories, key = { it.id }) { c ->
+                    FilterChip(
+                        selected = state.selectedCategoryId == c.id,
+                        onClick = { state.selectedCategoryId = c.id },
+                        label = { Text(c.name) },
+                        shape = RoundedCornerShape(6.dp),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper),
+                    )
                 }
             }
+            HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                if (state.isLoadingMenus) {
+                    item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", color = Muted) }
+                } else if (state.menuLoadError != null) {
+                    item(key = "menu-error") {
+                        Column {
+                            Text(state.menuLoadError.orEmpty(), color = Muted)
+                            TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+                        }
+                    }
+                } else if (state.filteredMenus.isEmpty()) {
+                    item(key = "menu-empty") { Text("표시할 메뉴가 없어요.", color = Muted) }
+                } else {
+                    items(state.filteredMenus, key = { it.id }) { menu ->
+                        CustomerMenuRow(
+                            menu = menu,
+                            isFavorite = state.isMenuFavorite(menu.id),
+                            orderingEnabled = state.canAddMenu(menu),
+                            onToggleFavorite = {
+                                if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
+                                else onLoginRequired()
+                            },
+                            onAction = { state.menuDetail = menu },
+                            onOpenDetails = { state.menuDetail = menu },
+                        )
+                    }
+                }
 
+            }
         }
     }
 }
@@ -297,84 +298,44 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
     }
 }
 @Composable
-private fun MenuGridCard(
+private fun CustomerMenuRow(
     menu: MenuItem,
-    modifier: Modifier = Modifier,
     isFavorite: Boolean,
     orderingEnabled: Boolean,
     onToggleFavorite: () -> Unit,
     onAction: () -> Unit,
     onOpenDetails: () -> Unit,
 ) {
-    Column(modifier = modifier.clickable(onClick = onOpenDetails)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, Hairline, RoundedCornerShape(12.dp)),
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MenuThumbnail(menu, Modifier.size(76.dp).clickable(onClick = onOpenDetails))
+        Column(
+            modifier = Modifier.weight(1f).clickable(onClick = onOpenDetails),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            MenuThumbnail(menu, Modifier.fillMaxSize())
-
-            // 우측 상단 찜(하트) 버튼: 32dp 고정 + 기존 FavoriteButton 벡터 아이콘 사용
-            Surface(
-                shape = CircleShape,
-                color = Paper.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .size(32.dp),
-            ) {
-                FavoriteButton(
-                    selected = isFavorite,
-                    onToggle = onToggleFavorite,
-                    itemName = menu.name,
-                    modifier = Modifier.fillMaxSize(),
+            Text(menu.name, style = MaterialTheme.typography.titleSmall, color = Espresso)
+            Text(menu.price.toWon(), style = MaterialTheme.typography.bodyMedium, color = Espresso)
+            menu.remainingStockLabel?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = Walnut)
+            }
+            if (!orderingEnabled) {
+                Text(
+                    menu.availabilityLabel ?: "주문 불가",
+                    color = if (menu.availabilityLabel == "품절") MaterialTheme.colorScheme.error else Muted,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            text = menu.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = Espresso,
-            maxLines = 1,
-        )
-
-        menu.remainingStockLabel?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = Walnut)
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // 가격: toWon()에 이미 "원"이 포함되어 있어 단독으로 사용
-            Text(
-                text = menu.price.toWon(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Espresso,
-            )
-            if (orderingEnabled) {
-                MenuAddIconButton(menu.name, onAction)
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Muted,
-                ) {
-                    Text(
-                        text = menu.availabilityLabel ?: "주문 불가",
-                        color = Paper,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-            }
+        FavoriteButton(isFavorite, onToggleFavorite, menu.name, Modifier.size(48.dp))
+        if (orderingEnabled) {
+            MenuAddIconButton(menu.name, onAction)
+        } else {
+            // Keep row alignment without showing an active add button.
+            Spacer(Modifier.width(48.dp))
         }
     }
+    HorizontalDivider(color = Hairline)
 }

@@ -16,3 +16,15 @@ fun nextStaffOrderStatus(status: String, paymentStatus: String): String? =
         "RECEIVED" -> "READY"
         else -> null
     }
+
+
+/** Match the row's displayed status and the status dropdown, without changing persisted sale status. */
+val MenuItem.staffDisplaySaleStatus: MenuSaleStatus
+    get() = if (saleStatus == MenuSaleStatus.AVAILABLE && stockQuantity == 0) MenuSaleStatus.SOLD_OUT
+        else saleStatus
+
+fun filterStaffMenus(menus: List<MenuItem>, categoryId: String, status: MenuSaleStatus?): List<MenuItem> =
+    menus.filter { menu ->
+        (categoryId == "all" || menu.categoryId == categoryId) &&
+            (status == null || menu.staffDisplaySaleStatus == status)
+    }

@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +19,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cafeorder.app.data.FakeData
 import com.cafeorder.app.model.*
 import com.cafeorder.app.repository.AccountProfile
@@ -28,6 +31,9 @@ import com.cafeorder.app.repository.StaffOrder
 import com.cafeorder.app.repository.StaffOrderLine
 import com.cafeorder.app.repository.StaffRepository
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.toWon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -58,47 +64,91 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     var tab by remember { mutableStateOf(StaffTab.ORDERS) }
     var store by remember { mutableStateOf<Branch?>(null) }
     var storeError by remember { mutableStateOf(false) }
+    var storeLoading by remember(repository) { mutableStateOf(repository.storeId != null) }
     var revision by remember { mutableStateOf(0) }
+    var selectedMenu by remember(repository) { mutableStateOf<MenuItem?>(null) }
+    var selectedOrder by remember(repository) { mutableStateOf<StaffOrder?>(null) }
+    val detailOpen = selectedMenu != null || selectedOrder != null
     LaunchedEffect(repository, revision, tab) {
         storeError = false
         if (repository.storeId != null) {
+            storeLoading = true
             try { store = repository.loadStore() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { store = null; storeError = true }
+            finally { storeLoading = false }
+        } else {
+            store = null
+            storeLoading = false
         }
     }
+    val storeName = store?.name ?: when {
+        repository.storeId == null -> "담당 매장 미지정"
+        storeError -> "매장 조회 실패"
+        else -> "매장 확인 중"
+    }
     Column(Modifier.fillMaxSize().background(Paper)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("CAFE HARU · STAFF", color = Walnut, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { revision++ }, enabled = !signingOut) { Text("새로고침") }
-            }
-            Text(tab.label, style = MaterialTheme.typography.headlineSmall)
-            Column(Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                Text("담당 매장", color = Muted, style = MaterialTheme.typography.labelMedium)
-                Text(store?.name ?: when { repository.storeId == null -> "담당 매장 미지정"; storeError -> "매장 조회 실패"; else -> "매장 확인 중" }, style = MaterialTheme.typography.titleMedium)
-            }
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                tab == StaffTab.ACCOUNT -> StaffAccount(profile, email, store, signingOut, accountNotice, onSignOut)
-                repository.storeId == null -> StaffMessage("담당 매장이 지정된 직원 계정이 필요해요.")
+                tab == StaffTab.ACCOUNT -> RefreshableContent(
+                    refreshing = storeLoading,
+                    onRefresh = {
+                        if (!storeLoading && !signingOut && repository.storeId != null) {
+                            storeLoading = true
+                            revision++
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        StaffDashboardHeader(tab, storeName)
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            StaffAccount(profile, email, store, signingOut, accountNotice, onSignOut)
+                        }
+                    }
+                }
+                repository.storeId == null -> Column(Modifier.fillMaxSize()) {
+                    StaffDashboardHeader(tab, storeName)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        StaffMessage("담당 매장이 지정된 직원 계정이 필요해요.")
+                    }
+                }
                 else -> when (tab) {
-                    StaffTab.ORDERS -> StaffOrders(repository, revision)
-                    StaffTab.STORE -> StaffMenus(repository, revision)
+                    StaffTab.ORDERS -> StaffOrders(
+                        repository, revision, selectedOrder, storeName,
+                        onRefresh = { revision++ }, onSelect = { selectedOrder = it },
+                    )
+                    StaffTab.STORE -> StaffMenus(
+                        repository, revision, selectedMenu, storeName,
+                        onRefresh = { revision++ }, onSelect = { selectedMenu = it },
+                    )
                     StaffTab.ACCOUNT -> Unit
                 }
             }
         }
-        HorizontalDivider(color = Hairline)
-        NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
-            StaffTab.entries.forEach { item ->
-                NavigationBarItem(selected = tab == item, onClick = { tab = item },
-                    enabled = !signingOut, icon = { StaffIcon(item, tab == item) }, label = { Text(item.label) },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Espresso,
-                        selectedTextColor = Espresso, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
+        if (!detailOpen) {
+            HorizontalDivider(color = Hairline)
+            NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
+                StaffTab.entries.forEach { item ->
+                    NavigationBarItem(selected = tab == item, onClick = { tab = item },
+                        enabled = !signingOut, icon = { StaffIcon(item, tab == item) }, label = { Text(item.label) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Espresso,
+                            selectedTextColor = Espresso, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StaffDashboardHeader(tab: StaffTab, storeName: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("CAFE HARU · STAFF", color = Walnut, style = MaterialTheme.typography.labelLarge)
+        Text(tab.label, style = MaterialTheme.typography.headlineSmall)
+        Column(Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(14.dp)) {
+            Text("담당 매장", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Text(storeName, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -158,16 +208,82 @@ private fun saleLabel(status: MenuSaleStatus): String = when (status) {
     MenuSaleStatus.UNKNOWN -> "확인 필요"
 }
 
+/** A full-page detail replaces the list and its bottom navigation until the user goes back. */
 @Composable
-private fun StaffMenus(repository: StaffRepository, revision: Int) {
+private fun StaffDetailHeader(title: String, busy: Boolean, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onBack,
+            enabled = !busy,
+            modifier = Modifier.semantics { contentDescription = "뒤로 가기" },
+        ) { Text("‹", fontSize = 30.sp, color = Espresso) }
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+    HorizontalDivider(color = Hairline)
+}
+
+@Composable
+private fun StaffFilterDropdown(
+    label: String,
+    selectedLabel: String,
+    options: List<String>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Muted)
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .semantics { contentDescription = "$label: $selectedLabel" },
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(selectedLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Text("▼", fontSize = 10.sp, color = Muted)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEachIndexed { index, option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = {
+                        expanded = false
+                        onSelect(index)
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffMenus(
+    repository: StaffRepository,
+    revision: Int,
+    selected: MenuItem?,
+    storeName: String,
+    onRefresh: () -> Unit,
+    onSelect: (MenuItem?) -> Unit,
+) {
     var menus by remember(repository) { mutableStateOf<List<MenuItem>>(emptyList()) }
     var selectedCategoryId by remember(repository) { mutableStateOf("all") }
+    var selectedStatus by remember(repository) { mutableStateOf<MenuSaleStatus?>(null) }
     var loading by remember(repository) { mutableStateOf(true) }
     var notice by remember(repository) { mutableStateOf<String?>(null) }
-    var edit by remember(repository) { mutableStateOf<MenuItem?>(null) }
     var busy by remember(repository) { mutableStateOf(false) }
     var reload by remember(repository) { mutableStateOf(0) }
+    val listState = key(selectedCategoryId, selectedStatus) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
+    fun refresh() {
+        if (!loading && !busy) {
+            notice = null
+            loading = true
+            onRefresh()
+        }
+    }
     LaunchedEffect(repository, revision, reload) {
         loading = true
         try { menus = repository.loadMenus() }
@@ -175,72 +291,131 @@ private fun StaffMenus(repository: StaffRepository, revision: Int) {
         catch (_: Exception) { menus = emptyList(); notice = "메뉴를 조회하지 못했어요. 권한과 연결 상태를 확인해 주세요." }
         finally { loading = false }
     }
-    val categories = FakeData.categories
-    val visibleMenus = if (selectedCategoryId == "all") menus
-        else menus.filter { it.categoryId == selectedCategoryId }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(categories, key = { it.id }) { category ->
-                FilterChip(
-                    selected = selectedCategoryId == category.id,
-                    onClick = { selectedCategoryId = category.id },
-                    label = { Text(category.name) },
-                    shape = RoundedCornerShape(6.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Espresso,
-                        selectedLabelColor = Paper,
-                    ),
-                )
-            }
-        }
-        notice?.let { Text(it, color = Muted, modifier = Modifier.padding(bottom = 10.dp)) }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!loading && menus.isEmpty()) StaffMessage("표시할 메뉴가 없어요. 새로고침해 주세요.")
-        else if (!loading && visibleMenus.isEmpty()) StaffMessage("이 카테고리에 등록된 메뉴가 없어요.")
-        else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(visibleMenus, key = { it.id }) { menu ->
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(menu.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${menu.price}원", color = Muted)
-                            Text(if (menu.stockQuantity == null) "수량 관리 안 함" else "남은 수량 ${menu.stockQuantity}개", color = Walnut)
-                            Text(if (!menu.catalogActive) "본사 메뉴 비활성" else menu.availabilityLabel ?: saleLabel(menu.saleStatus), color = if (menu.isAvailable) Walnut else MaterialTheme.colorScheme.error)
+
+    if (selected != null) {
+        StaffMenuDetailPage(selected, busy,
+            onDismiss = { if (!busy) onSelect(null) },
+            onSave = { change ->
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            repository.saveMenu(selected, change)
+                            notice = "변경사항을 저장했어요."
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) {
+                            notice = "저장 결과를 확인하지 못했어요. 재고가 바뀌었거나 권한이 없을 수 있어요. 최신 상태를 확인해 주세요."
+                        } finally {
+                            // Reload before another edit so a stale stock value cannot be submitted.
+                            loading = true
+                            onSelect(null)
+                            busy = false
+                            reload++
                         }
-                        OutlinedButton(onClick = { edit = menu; notice = null }, enabled = !busy && !loading && menu.saleStatus != MenuSaleStatus.UNKNOWN) { Text("관리") }
+                    }
+                }
+            },
+        )
+    } else {
+        val categories = FakeData.categories
+        val statuses = listOf(null, MenuSaleStatus.AVAILABLE, MenuSaleStatus.SOLD_OUT, MenuSaleStatus.STOPPED, MenuSaleStatus.UNKNOWN)
+        val visibleMenus = filterStaffMenus(menus, selectedCategoryId, selectedStatus)
+        RefreshableContent(
+            refreshing = loading,
+            onRefresh = ::refresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                StaffDashboardHeader(StaffTab.STORE, storeName)
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StaffFilterDropdown(
+                            label = "메뉴 카테고리",
+                            selectedLabel = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "전체",
+                            options = categories.map { it.name },
+                            onSelect = { selectedCategoryId = categories[it].id },
+                            modifier = Modifier.weight(1f),
+                        )
+                        StaffFilterDropdown(
+                            label = "메뉴 상태",
+                            selectedLabel = selectedStatus?.let(::saleLabel) ?: "전체",
+                            options = statuses.map { it?.let(::saleLabel) ?: "전체" },
+                            onSelect = { selectedStatus = statuses[it] },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    notice?.let { Text(it, color = Muted, modifier = Modifier.padding(bottom = 10.dp)) }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        if (!loading && visibleMenus.isEmpty()) {
+                            item(key = "staff-menus-empty") {
+                                Box(Modifier.fillParentMaxSize()) {
+                                    StaffMessage(if (menus.isEmpty()) "표시할 메뉴가 없어요. 새로고침해 주세요."
+                                        else "선택한 조건에 해당하는 메뉴가 없어요.")
+                                }
+                            }
+                        }
+                        items(visibleMenus, key = { it.id }) { menu ->
+                            val status = menu.staffDisplaySaleStatus
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled = !busy && !loading && menu.saleStatus != MenuSaleStatus.UNKNOWN) {
+                                        onSelect(menu)
+                                        notice = null
+                                    }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                MenuThumbnail(menu, Modifier.size(72.dp), markSoldOut = false)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(menu.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(menu.price.toWon(), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                                    menu.stockQuantity?.let { quantity ->
+                                        Text("남은 수량 ${quantity}개", color = Walnut, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(saleLabel(status), color = if (status == MenuSaleStatus.AVAILABLE) Walnut else MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.labelMedium)
+                                    if (!menu.catalogActive) Text("본사 메뉴 비활성", color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (menu.saleStatus != MenuSaleStatus.UNKNOWN) Text("›", color = Muted, fontSize = 24.sp)
+                            }
+                            HorizontalDivider(color = Hairline)
+                        }
                     }
                 }
             }
         }
     }
-    edit?.let { menu ->
-        StaffMenuDialog(menu, busy, onDismiss = { if (!busy) edit = null }, onSave = { change ->
-            if (!busy) {
-                busy = true
-                scope.launch {
-                    try {
-                        repository.saveMenu(menu, change)
-                        notice = "변경사항을 저장했어요."
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { notice = "저장 결과를 확인하지 못했어요. 재고가 바뀌었거나 권한이 없을 수 있어요. 최신 상태를 확인해 주세요." }
-                    finally { edit = null; busy = false; reload++ }
-                }
-            }
-        })
-    }
 }
 
 @Composable
-private fun StaffMenuDialog(menu: MenuItem, busy: Boolean, onDismiss: () -> Unit, onSave: (StaffMenuChange) -> Unit) {
+private fun StaffMenuDetailPage(menu: MenuItem, busy: Boolean, onDismiss: () -> Unit, onSave: (StaffMenuChange) -> Unit) {
     var status by remember(menu.id) { mutableStateOf(menu.saleStatus) }
     var tracking by remember(menu.id) { mutableStateOf(menu.stockQuantity != null) }
     var quantity by remember(menu.id) { mutableStateOf(menu.stockQuantity?.toString().orEmpty()) }
     val change = staffMenuChange(status, tracking, quantity)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(menu.name) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().background(Paper).imePadding()) {
+        StaffDetailHeader("메뉴 관리", busy, onDismiss)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                MenuThumbnail(menu, Modifier.size(96.dp), markSoldOut = false)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(menu.name, style = MaterialTheme.typography.titleLarge)
+                    Text(menu.price.toWon(), color = Muted)
+                    if (!menu.catalogActive) Text("본사 메뉴 비활성", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            HorizontalDivider(color = Hairline)
             Text("판매 상태", style = MaterialTheme.typography.titleMedium)
             listOf(MenuSaleStatus.AVAILABLE, MenuSaleStatus.SOLD_OUT, MenuSaleStatus.STOPPED).forEach { item ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { status = item }, verticalAlignment = Alignment.CenterVertically) {
@@ -250,18 +425,32 @@ private fun StaffMenuDialog(menu: MenuItem, busy: Boolean, onDismiss: () -> Unit
             }
             HorizontalDivider(color = Hairline)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("남은 수량 관리", Modifier.weight(1f))
+                Text("남은 수량 관리", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Switch(checked = tracking, onCheckedChange = { tracking = it }, enabled = !busy)
             }
             if (tracking) {
-                OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("남은 수량 (개)") },
-                    enabled = !busy, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = change == null)
+                OutlinedTextField(
+                    value = quantity,
+                    onValueChange = { quantity = it },
+                    label = { Text("남은 수량 (개)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = change == null,
+                )
                 Text("0개로 저장하면 판매 중인 메뉴는 자동 품절돼요.", color = Muted)
-            } else Text("수량 제한 없이 판매 상태만 관리해요. 품절은 직접 판매 중으로 변경할 수 있어요.", color = Muted)
+            } else {
+                Text("수량 제한 없이 판매 상태만 관리해요. 품절은 직접 판매 중으로 변경할 수 있어요.", color = Muted)
+            }
         }
-    }, confirmButton = { Button(onClick = { change?.let(onSave) }, enabled = change != null && !busy) { Text(if (busy) "저장 중" else "저장") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("취소") } })
+        HorizontalDivider(color = Hairline)
+        Button(
+            onClick = { change?.let(onSave) },
+            enabled = change != null && !busy,
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+        ) { Text(if (busy) "저장 중" else "변경 사항 저장") }
+    }
 }
 
 private fun orderLabel(status: String): String = when (status) {
@@ -272,93 +461,148 @@ private fun orderLabel(status: String): String = when (status) {
 }
 
 @Composable
-private fun StaffOrders(repository: StaffRepository, revision: Int) {
+private fun StaffOrders(
+    repository: StaffRepository,
+    revision: Int,
+    selected: StaffOrder?,
+    storeName: String,
+    onRefresh: () -> Unit,
+    onSelect: (StaffOrder?) -> Unit,
+) {
     var orders by remember(repository) { mutableStateOf<List<StaffOrder>>(emptyList()) }
     var menus by remember(repository) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var loading by remember(repository) { mutableStateOf(true) }
     var notice by remember(repository) { mutableStateOf<String?>(null) }
-    var selected by remember(repository) { mutableStateOf<StaffOrder?>(null) }
     var busy by remember(repository) { mutableStateOf(false) }
     var reload by remember(repository) { mutableStateOf(0) }
     var filter by remember(repository) { mutableStateOf<String?>(null) }
     var loadFailed by remember(repository) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    fun refresh() {
+        if (!loading && !busy) {
+            notice = null
+            loading = true
+            onRefresh()
+        }
+    }
     LaunchedEffect(repository, revision, reload) {
         loading = true
         loadFailed = false
-        try { orders = repository.loadOrders() }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { orders = emptyList(); loadFailed = true; notice = "주문 조회 실패. 직원 주문 조회 권한과 연결 상태를 확인해 주세요." }
-        finally { loading = false }
-        try { menus = repository.loadMenus().associate { it.id to it.name } }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { menus = emptyMap() }
+        try {
+            try { orders = repository.loadOrders() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { orders = emptyList(); loadFailed = true; notice = "주문 조회 실패. 직원 주문 조회 권한과 연결 상태를 확인해 주세요." }
+            try { menus = repository.loadMenus().associate { it.id to it.name } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { menus = emptyMap() }
+        } finally { loading = false }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("CONFIRMED", "RECEIVED", "READY").forEach { status ->
-                Column(Modifier.weight(1f).background(if (filter == status) Sand else Cream, RoundedCornerShape(10.dp))
-                    .clickable { filter = if (filter == status) null else status }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (loading || loadFailed) "—" else orders.count { it.status == status }.toString(), style = MaterialTheme.typography.titleLarge)
-                    Text(orderLabel(status), style = MaterialTheme.typography.labelSmall)
+    if (selected != null) {
+        StaffOrderDetailPage(repository, selected, menus, busy,
+            onDismiss = { if (!busy) onSelect(null) },
+            onAdvance = {
+                if (!busy) {
+                    busy = true
+                    notice = null
+                    scope.launch {
+                        try { repository.advanceOrder(selected); notice = "주문 상태를 변경했어요." }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { notice = "주문 상태 변경 결과를 확인하지 못했어요. 최신 주문 상태와 권한을 확인해 주세요." }
+                        finally { loading = true; onSelect(null); busy = false; reload++ }
+                    }
                 }
-            }
-        }
-        if (filter != null) TextButton(onClick = { filter = null }) { Text("전체 주문 보기") }
-        notice?.let { Text(it, color = Muted) }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val visible = orders.filter { filter == null || it.status == filter }
-        if (!loading && visible.isEmpty()) StaffMessage(if (!loadFailed) "현재 표시할 주문이 없어요." else "주문 정보를 확인해 주세요.")
-        else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(visible, key = { it.id }) { order ->
-                OutlinedCard(Modifier.fillMaxWidth().clickable(enabled = !busy && !loading) { selected = order }) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(orderLabel(order.status), color = Walnut, style = MaterialTheme.typography.labelLarge)
-                        Text("주문 ${order.id.takeLast(8)}", style = MaterialTheme.typography.titleMedium)
-                        Text(order.createdAt.replace('T', ' '), style = MaterialTheme.typography.bodySmall, color = Muted)
-                        Text("${if (order.orderType == "GROUP") "그룹 주문" else if (order.orderType == "PERSONAL") "개인 주문" else order.orderType} · ${order.totalAmount}원")
-                        Text("주문 상세 보기 ›", color = Walnut)
+            },
+        )
+    } else {
+        RefreshableContent(
+            refreshing = loading,
+            onRefresh = ::refresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                StaffDashboardHeader(StaffTab.ORDERS, storeName)
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CONFIRMED", "RECEIVED", "READY").forEach { status ->
+                            Column(Modifier.weight(1f).background(if (filter == status) Sand else Cream, RoundedCornerShape(10.dp))
+                                .clickable { filter = if (filter == status) null else status }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(if (loading || loadFailed) "—" else orders.count { it.status == status }.toString(), style = MaterialTheme.typography.titleLarge)
+                                Text(orderLabel(status), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (filter != null) TextButton(onClick = { filter = null }) { Text("전체 주문 보기") }
+                    notice?.let { Text(it, color = Muted) }
+                    val visible = orders.filter { filter == null || it.status == filter }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        if (!loading && visible.isEmpty()) {
+                            item(key = "staff-orders-empty") {
+                                Box(Modifier.fillParentMaxSize()) {
+                                    StaffMessage(if (!loadFailed) "현재 표시할 주문이 없어요." else "주문 정보를 확인해 주세요.")
+                                }
+                            }
+                        }
+                        items(visible, key = { it.id }) { order ->
+                            OutlinedCard(Modifier.fillMaxWidth().clickable(enabled = !busy && !loading) { onSelect(order); notice = null }) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(orderLabel(order.status), color = Walnut, style = MaterialTheme.typography.labelLarge)
+                                    Text("주문 ${order.id.takeLast(8)}", style = MaterialTheme.typography.titleMedium)
+                                    Text(order.createdAt.replace('T', ' '), style = MaterialTheme.typography.bodySmall, color = Muted)
+                                    Text("${if (order.orderType == "GROUP") "그룹 주문" else if (order.orderType == "PERSONAL") "개인 주문" else order.orderType} · ${order.totalAmount.toWon()}")
+                                    Text("주문 상세 보기 ›", color = Walnut)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    selected?.let { order ->
-        StaffOrderDialog(repository, order, menus, busy, onDismiss = { if (!busy) selected = null }, onAdvance = {
-            if (!busy) {
-                busy = true; notice = null
-                scope.launch {
-                    try { repository.advanceOrder(order); notice = "주문 상태를 변경했어요." }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { notice = "주문 상태 변경 결과를 확인하지 못했어요. 최신 주문 상태와 권한을 확인해 주세요." }
-                    finally { selected = null; busy = false; reload++ }
-                }
-            }
-        })
-    }
 }
 
 @Composable
-private fun StaffOrderDialog(repository: StaffRepository, order: StaffOrder, menus: Map<String, String>, busy: Boolean,
+private fun StaffOrderDetailPage(repository: StaffRepository, order: StaffOrder, menus: Map<String, String>, busy: Boolean,
     onDismiss: () -> Unit, onAdvance: () -> Unit) {
     var lines by remember(order.id) { mutableStateOf<List<StaffOrderLine>?>(null) }
     var failed by remember(order.id) { mutableStateOf(false) }
-    LaunchedEffect(repository, order.id) {
+    var retry by remember(order.id) { mutableStateOf(0) }
+    LaunchedEffect(repository, order.id, retry) {
+        failed = false
+        lines = null
         try { lines = repository.loadOrderLines(order) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
     val next = nextStaffOrderStatus(order.status, order.paymentStatus)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("주문 상세") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(orderLabel(order.status), color = Walnut)
-            Text("주문번호 ${order.id}", style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.fillMaxSize().background(Paper)) {
+        StaffDetailHeader("주문 상세", busy, onDismiss)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(orderLabel(order.status), color = Walnut, style = MaterialTheme.typography.labelLarge)
+            Text("주문 ${order.id.takeLast(8)}", style = MaterialTheme.typography.headlineSmall)
+            Text("주문번호 ${order.id}", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text(order.createdAt.replace('T', ' '), style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text(if (order.orderType == "GROUP") "그룹 주문" else if (order.orderType == "PERSONAL") "개인 주문" else order.orderType)
             Text(when (order.pickupMode) { "STORE" -> "매장 이용"; "PICKUP" -> "포장"; else -> order.pickupMode })
-            Text("결제 금액 ${order.totalAmount}원")
-            Text("요청사항: ${order.requestNote?.takeIf { it.isNotBlank() } ?: "없음"}")
+            Text("결제 금액 ${order.totalAmount.toWon()}", style = MaterialTheme.typography.titleMedium)
             HorizontalDivider(color = Hairline)
+            Text("요청사항", style = MaterialTheme.typography.titleMedium)
+            Text(order.requestNote?.takeIf { it.isNotBlank() } ?: "없음")
+            HorizontalDivider(color = Hairline)
+            Text("주문 상품", style = MaterialTheme.typography.titleMedium)
             when {
-                failed -> Text("주문 상품을 조회하지 못했어요.", color = MaterialTheme.colorScheme.error)
+                failed -> {
+                    Text("주문 상품을 조회하지 못했어요.", color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { retry++ }) { Text("다시 시도") }
+                }
                 lines == null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 lines.orEmpty().isEmpty() -> Text("조회된 주문 상품이 없어요.")
                 else -> lines.orEmpty().forEach { line ->
@@ -376,13 +620,18 @@ private fun StaffOrderDialog(repository: StaffRepository, order: StaffOrder, men
                         }
                     }.orEmpty().joinToString(" · ")
                     if (options.isNotBlank()) Text(options, color = Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("${line.lineAmount}원", color = Muted)
+                    Text(line.lineAmount.toWon(), color = Muted)
                     HorizontalDivider(color = Hairline)
                 }
             }
         }
-    }, confirmButton = {
-        if (next != null) Button(onClick = onAdvance, enabled = !busy && !failed && !lines.isNullOrEmpty()) { Text(if (busy) "처리 중" else if (next == "RECEIVED") "주문 접수" else "준비 완료") }
-        else TextButton(onClick = onDismiss, enabled = !busy) { Text("닫기") }
-    }, dismissButton = { if (next != null) TextButton(onClick = onDismiss, enabled = !busy) { Text("닫기") } })
+        if (next != null) {
+            HorizontalDivider(color = Hairline)
+            Button(
+                onClick = onAdvance,
+                enabled = !busy && !failed && !lines.isNullOrEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+            ) { Text(if (busy) "처리 중" else if (next == "RECEIVED") "주문 접수" else "준비 완료") }
+        }
+    }
 }
