@@ -30,6 +30,7 @@ import com.cafeorder.app.navigation.Route
 import com.cafeorder.app.ui.branch.BranchSelectScreen
 import com.cafeorder.app.ui.group.GroupDetailScreen
 import com.cafeorder.app.ui.main.CartScreen
+import com.cafeorder.app.ui.main.CartSyncStatus
 import com.cafeorder.app.ui.main.CheckoutScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
@@ -59,7 +60,8 @@ fun App() {
             }, fetchRemoteBranches = {
                 checkNotNull(auth) { "Supabase configuration missing" }.loadStores()
             }, remoteFavorites = userId?.let { checkNotNull(auth).favoritesFor(it) },
-                favoriteScope = favoriteScope).apply { currentTab = MainTab.MY }
+                favoriteScope = favoriteScope,
+                remoteOrders = userId?.let { checkNotNull(auth).ordersFor(it) }).apply { currentTab = MainTab.MY }
         }
         DisposableEffect(state) {
             onDispose { state.cancelFavoriteRequests() }
@@ -105,6 +107,13 @@ fun App() {
                     (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
                 state.loadMenus()
             }
+        }
+        // Load only the verified customer's cart; staff/guest never use this API.
+        LaunchedEffect(state, customerReady, sessionStatus == SessionStatus.Initializing) {
+            if (customerReady && sessionStatus != SessionStatus.Initializing && userId != null) state.refreshCart()
+        }
+        LaunchedEffect(state, customerReady, backStack.last()) {
+            if (customerReady && userId != null && backStack.last() == Route.Cart && state.cartReady) state.refreshCart()
         }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
         // Replace with account-scoped server state once the order read contract is verified.
@@ -164,6 +173,8 @@ fun App() {
                 if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect)) {
                     FavoriteSyncStatus(state)
                 }
+                if (backStack.last() == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null) ||
+                    backStack.last() == Route.Checkout) CartSyncStatus(state)
                 Box(Modifier.weight(1f).fillMaxSize()) {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
@@ -214,8 +225,11 @@ fun App() {
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
                         }
                         Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
-                            checkoutDraft = CheckoutDraft()
-                            push(Route.Checkout)
+                            if (userId == null) openAuth()
+                            else {
+                                checkoutDraft = CheckoutDraft()
+                                push(Route.Checkout)
+                            }
                         })
                         Route.Checkout -> CheckoutScreen(state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,

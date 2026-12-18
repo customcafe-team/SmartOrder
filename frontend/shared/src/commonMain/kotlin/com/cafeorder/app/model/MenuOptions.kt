@@ -44,8 +44,15 @@ fun validMenuOptions(menu: MenuItem, options: MenuOptions): Boolean {
         (supportsFork(menu) == (options.fork != null))
 }
 
-data class ConfiguredCartItem(val menu: MenuItem, val options: MenuOptions, val quantity: Int) {
-    val key: String get() = "${menu.id}:${options.code}"
+data class ConfiguredCartItem(
+    val menu: MenuItem,
+    val options: MenuOptions,
+    val quantity: Int,
+    val serverId: String? = null,
+    val serverDataValid: Boolean = true,
+) {
+    val variantKey: String get() = "${menu.id}:${options.code}"
+    val key: String get() = serverId?.let { "server:$it" } ?: variantKey
     val unitPrice: Int get() = menu.price + options.extraPrice
     val lineTotal: Int get() = unitPrice * quantity
 }
