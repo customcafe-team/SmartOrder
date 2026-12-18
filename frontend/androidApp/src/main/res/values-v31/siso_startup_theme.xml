@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SisoStartupTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/siso_splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/siso_splash_background</item>
+    </style>
+</resources>

@@ -110,11 +110,11 @@ fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: ()
                 .padding(horizontal = 28.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Text("CAFE HARU", color = Walnut, fontSize = 15.sp, letterSpacing = 3.sp)
+            Text("siso coffee", color = Walnut, fontSize = 15.sp, letterSpacing = 3.sp)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (isSignUp) "회원가입" else "로그인", style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold)
-                Text(if (isSignUp) "하루커피와 함께 시작해 보세요." else "하루의 시작, 하루커피.", color = Muted)
+                Text(if (isSignUp) "시소커피와 함께 시작해 보세요." else "하루의 시작, 시소커피.", color = Muted)
             }
             Spacer(Modifier.height(4.dp))
             if (isSignUp) {
