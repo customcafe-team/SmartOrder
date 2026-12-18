@@ -39,6 +39,10 @@ import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.theme.AppTheme
+import com.cafeorder.app.ui.staff.StaffDashboard
+import com.cafeorder.app.ui.staff.AccountVerificationScreen
+import androidx.compose.runtime.key
+import kotlinx.coroutines.launch
 
 @Composable
 fun App() {
@@ -60,16 +64,6 @@ fun App() {
         DisposableEffect(state) {
             onDispose { state.cancelFavoriteRequests() }
         }
-        LaunchedEffect(state, state.currentTab) {
-            if (userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE)) {
-                state.refreshFavorites()
-            }
-        }
-        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing) {
-            if (sessionStatus != SessionStatus.Initializing) {
-                state.loadBranches()
-            }
-        }
         var profile by remember(userId) { mutableStateOf<AccountProfile?>(null) }
         var profileLoading by remember(userId) { mutableStateOf(userId != null) }
         var profileError by remember(userId) { mutableStateOf(false) }
@@ -90,11 +84,23 @@ fun App() {
                 }
             }
         }
+        val staffProfile = profile?.takeIf { it.id == userId && it.isActiveStaff }
+        val customerReady = userId == null || (profile?.id == userId && profile?.isActiveCustomer == true && !profileLoading)
+        LaunchedEffect(state, state.currentTab, customerReady) {
+            if (customerReady && userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE)) {
+                state.refreshFavorites()
+            }
+        }
+        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, customerReady) {
+            if (customerReady && sessionStatus != SessionStatus.Initializing) {
+                state.loadBranches()
+            }
+        }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
         // Refresh on customer catalog/cart entry and store changes. Realtime is a later integration.
-        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id) {
+        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id, customerReady) {
             val route = backStack.last()
-            if (sessionStatus != SessionStatus.Initializing &&
+            if (customerReady && sessionStatus != SessionStatus.Initializing &&
                 (route == Route.BranchSelect || route == Route.Cart || route == Route.Checkout ||
                     (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
                 state.loadMenus()
@@ -113,6 +119,43 @@ fun App() {
         fun openSignUp() {
             if (auth != null && sessionStatus != SessionStatus.Initializing && userId == null &&
                 backStack.last() != Route.SignUp && backStack.last() != Route.Auth) push(Route.SignUp)
+        }
+        // Finish auth navigation even when the role gate removes the auth composable.
+        LaunchedEffect(userId, staffProfile?.id) {
+            if (staffProfile != null) reset(Route.BranchSelect)
+            else if (userId != null && (backStack.last() == Route.Auth || backStack.last() == Route.SignUp)) pop()
+        }
+        val accountScope = rememberCoroutineScope()
+        var accountSigningOut by remember(userId) { mutableStateOf(false) }
+        var accountNotice by remember(userId) { mutableStateOf<String?>(null) }
+        fun signOutAccount() {
+            if (auth == null || accountSigningOut) return
+            accountSigningOut = true
+            accountNotice = null
+            accountScope.launch {
+                try { auth.signOut(); reset(Route.BranchSelect) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { accountNotice = "로그아웃하지 못했어요. 다시 시도해 주세요." }
+                finally { accountSigningOut = false }
+            }
+        }
+        // Keep staff screens separate from customer navigation and local cart/group state.
+        if (userId != null && !customerReady) {
+            Surface(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (staffProfile != null && !profileLoading && auth != null) {
+                        key(userId, staffProfile.staffStoreId) {
+                            val staff = remember(staffProfile, auth) { auth.staffFor(staffProfile) }
+                            StaffDashboard(staffProfile, user?.email, staff,
+                                accountSigningOut, accountNotice, ::signOutAccount)
+                        }
+                    } else {
+                        AccountVerificationScreen(profileLoading, accountSigningOut, accountNotice,
+                            onRetry = { profileLoading = true; profileRetry++ }, onSignOut = ::signOutAccount)
+                    }
+                }
+            }
+            return@AppTheme
         }
         // Do not display the demo membership barcode as a real user's barcode.
         ObserveBranchLocation(state::applyCurrentLocation)
@@ -151,8 +194,8 @@ fun App() {
                             onOpenOrderHistory = { if (userId != null) push(Route.OrderHistory) else openAuth() },
                             onSignUpRequired = ::openSignUp,
                         )
-                        Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() })
-                        Route.SignUp -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { pop() }, startInSignUp = true)
+                        Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { if (backStack.last() == Route.Auth || backStack.last() == Route.SignUp) pop() })
+                        Route.SignUp -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { if (backStack.last() == Route.Auth || backStack.last() == Route.SignUp) pop() }, startInSignUp = true)
                         Route.Settings -> SettingsScreen(
                             state, sessionStatus, profile, profileLoading, profileError,
                             onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,

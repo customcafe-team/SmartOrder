@@ -4,8 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,13 +32,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.model.MenuItem
+import com.cafeorder.app.model.MenuSaleStatus
 import com.cafeorder.app.model.rememberMenuDrawable
 import com.cafeorder.app.ui.theme.Cream
 import com.cafeorder.app.ui.theme.Espresso
@@ -81,11 +100,59 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
     HorizontalDivider(color = Hairline)
 }
 
+/** Shared pull-to-refresh for scrollable lists, including empty/error list items. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RefreshableContent(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val pullState = rememberPullToRefreshState()
+    // Fixed headers and blank space also need to emit nested vertical scroll events.
+    // Consume zero pixels: lists scroll normally first, and PullToRefreshBox handles
+    // the unused downward drag rather than introducing another moving scroll container.
+    val pageDragState = rememberScrollableState { 0f }
+    var gestureRefresh by remember { mutableStateOf(false) }
+    val thresholdPx = with(LocalDensity.current) { PullToRefreshDefaults.PositionalThreshold.toPx() }
+    // Automatic loads and favorite mutations must not move the whole screen.
+    LaunchedEffect(refreshing, gestureRefresh) {
+        if (!refreshing && gestureRefresh) gestureRefresh = false
+    }
+    PullToRefreshBox(
+        isRefreshing = refreshing && gestureRefresh,
+        onRefresh = {
+            if (!refreshing) {
+                gestureRefresh = true
+                onRefresh()
+            }
+        },
+        modifier = modifier.clipToBounds(),
+        state = pullState,
+    ) {
+        // Keep the touch surface stationary across the entire page, including the header
+        // and the gap exposed by pulling. Child lists still handle their own scrolling.
+        Box(Modifier.fillMaxSize().scrollable(
+            state = pageDragState,
+            orientation = Orientation.Vertical,
+        )) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                translationY = thresholdPx * pullState.distanceFraction.coerceIn(0f, 1.5f)
+            }) { content() }
+        }
+        if (refreshing && !gestureRefresh) {
+            LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+        }
+    }
+}
+
 /** DB image_url 키에 매핑된 메뉴 이미지를 표시하고, 없으면 카테고리 일러스트로 폴백한다. */
 @Composable
 fun MenuThumbnail(
     menu: MenuItem,
     modifier: Modifier = Modifier,
+    markSoldOut: Boolean = true,
 ) {
     LaunchedEffect(menu.id, menu.imageUrl) {
         println("MENU_DEBUG | name=${menu.name}, imageUrl=[${menu.imageUrl}]")
@@ -93,19 +160,35 @@ fun MenuThumbnail(
 
     val drawableRes = rememberMenuDrawable(menu.imageUrl)
     val shape = RoundedCornerShape(8.dp)
+    val soldOut = markSoldOut && menu.visibleInCatalog &&
+        (menu.saleStatus == MenuSaleStatus.SOLD_OUT || menu.stockQuantity == 0)
 
-    if (drawableRes != null) {
-        Image(
-            painter = painterResource(drawableRes),
-            contentDescription = menu.name,
-            modifier = modifier.clip(shape),
-            contentScale = ContentScale.Crop,
-        )
-    } else {
-        MenuPlaceholderCanvas(
-            categoryId = menu.categoryId,
-            modifier = modifier.clip(shape),
-        )
+    Box(modifier.clip(shape)) {
+        if (drawableRes != null) {
+            Image(
+                painter = painterResource(drawableRes),
+                contentDescription = menu.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            MenuPlaceholderCanvas(
+                categoryId = menu.categoryId,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (soldOut) {
+            Canvas(Modifier.matchParentSize()) {
+                drawRect(Color.Black.copy(alpha = 0.48f))
+                drawLine(
+                    color = Color(0xFFEF4444),
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 
