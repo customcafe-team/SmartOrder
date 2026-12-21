@@ -10,12 +10,20 @@ fun staffMenuChange(status: MenuSaleStatus, track: Boolean, input: String): Staf
     return StaffMenuChange(next, stock)
 }
 
+/** Paid orders start preparing immediately; legacy paid states share this stage. */
+enum class StaffOrderStage(val label: String) {
+    PREPARING("준비 중"), READY("준비 완료"),
+}
+
+fun staffOrderStage(status: String): StaffOrderStage? = when (status) {
+    "CONFIRMED", "RECEIVED", "PREPARING" -> StaffOrderStage.PREPARING
+    "READY" -> StaffOrderStage.READY
+    else -> null
+}
+
+/** The server must validate the direct transition and payment status. */
 fun nextStaffOrderStatus(status: String, paymentStatus: String): String? =
-    if (paymentStatus != "PAID") null else when (status) {
-        "CONFIRMED" -> "RECEIVED"
-        "RECEIVED" -> "READY"
-        else -> null
-    }
+    if (paymentStatus == "PAID" && staffOrderStage(status) == StaffOrderStage.PREPARING) "READY" else null
 
 
 /** Match the row's displayed status and the status dropdown, without changing persisted sale status. */
@@ -28,3 +36,26 @@ fun filterStaffMenus(menus: List<MenuItem>, categoryId: String, status: MenuSale
         (categoryId == "all" || menu.categoryId == categoryId) &&
             (status == null || menu.staffDisplaySaleStatus == status)
     }
+
+
+/** Show at most three distinct menu names; combine option variants only in the list preview. */
+data class StaffOrderMenuPreview(val labels: List<String>, val additionalCount: Int)
+
+fun staffOrderMenuPreview(
+    lines: List<Pair<String, Int>>,
+    menuNames: Map<String, String>,
+): StaffOrderMenuPreview {
+    val grouped = lines.groupBy({ it.first }, { it.second })
+    return StaffOrderMenuPreview(
+        labels = grouped.entries.take(3).map { (id, quantities) ->
+            val name = menuNames[id]?.takeIf { it.isNotBlank() } ?: "메뉴 정보 확인 필요"
+            "$name × ${quantities.sumOf { it.toLong() }}"
+        },
+        additionalCount = (grouped.size - 3).coerceAtLeast(0),
+    )
+}
+
+/** The staff list uses Korean local time with minute precision. */
+fun staffOrderTimeLabel(raw: String): String =
+    historyTimeLabel(raw).takeIf { it.endsWith(" (KST)") }?.removeSuffix(" (KST)")
+        ?: "주문 시각 확인 필요"

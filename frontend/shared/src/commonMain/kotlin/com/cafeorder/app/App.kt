@@ -31,6 +31,7 @@ import com.cafeorder.app.ui.profile.SettingsScreen
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import com.cafeorder.app.data.rememberCafeLocalStore
+import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.repository.CafeAuthRepository
 import com.cafeorder.app.data.ObserveBranchLocation
@@ -46,6 +47,9 @@ import com.cafeorder.app.ui.main.CheckoutScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.OrderHistory
+import com.cafeorder.app.model.TrackedOrders
+import com.cafeorder.app.model.NotificationKind
+import com.cafeorder.app.model.kind
 import com.cafeorder.app.ui.profile.OrderHistoryScreen
 import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
@@ -54,6 +58,10 @@ import com.cafeorder.app.ui.theme.AppTheme
 import com.cafeorder.app.ui.staff.StaffDashboard
 import com.cafeorder.app.ui.staff.AccountVerificationScreen
 import androidx.compose.runtime.key
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.cafeorder.app.model.NotificationInbox
 import kotlinx.coroutines.launch
 
 @Composable
@@ -90,7 +98,8 @@ fun App() {
                 checkNotNull(auth) { "Supabase configuration missing" }.loadStores()
             }, remoteFavorites = userId?.let { checkNotNull(auth).favoritesFor(it) },
                 favoriteScope = favoriteScope,
-                remoteOrders = userId?.let { checkNotNull(auth).ordersFor(it) }).apply { currentTab = MainTab.MY }
+                remoteOrders = userId?.let { checkNotNull(auth).ordersFor(it) },
+                testOrdersEnabled = CafeSupabaseConfig.testOrdersEnabled).apply { currentTab = MainTab.MY }
         }
         DisposableEffect(state) {
             onDispose { state.cancelFavoriteRequests() }
@@ -117,6 +126,19 @@ fun App() {
         }
         val staffProfile = profile?.takeIf { it.id == userId && it.isActiveStaff }
         val customerReady = userId == null || (profile?.id == userId && profile?.isActiveCustomer == true && !profileLoading)
+        val notificationController = remember(userId, customerReady, auth) {
+            if (userId != null && customerReady && auth != null)
+                NotificationController(auth.notificationsFor(userId), userId)
+            else null
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(notificationController, lifecycle) {
+            if (notificationController != null) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    notificationController.run()
+                }
+            }
+        }
         LaunchedEffect(state, state.currentTab, customerReady) {
             if (customerReady && userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE)) {
                 state.refreshFavorites()
@@ -128,6 +150,42 @@ fun App() {
             }
         }
         val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
+        LaunchedEffect(notificationController, backStack.last(), state.currentTab) {
+            if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS)
+                notificationController?.requestRefresh()
+        }
+        // Keep the tracking bar account scoped and refresh only while the main tabs are visible.
+        // Order notifications wake it immediately; a lightweight poll covers missed realtime events.
+        var trackedOrders by remember(userId, customerReady) { mutableStateOf<TrackedOrders?>(null) }
+        val trackingVisible = backStack.last() == Route.Main && state.menuDetail == null
+        val latestOrderEvent = (notificationController?.inbox as? NotificationInbox.Ready)
+            ?.takeIf { it.ownerId == userId }?.items?.firstOrNull {
+                it.kind == NotificationKind.ORDER_RECEIVED ||
+                    it.kind == NotificationKind.ORDER_READY ||
+                    it.kind == NotificationKind.ORDER_CANCELLED ||
+                    it.kind == NotificationKind.PAYMENT_REFUNDED
+            }?.id
+        LaunchedEffect(userId, customerReady, auth, lifecycle, trackingVisible, latestOrderEvent) {
+            if (userId == null || !customerReady || auth == null || !trackingVisible) {
+                trackedOrders = null
+                return@LaunchedEffect
+            }
+            val ordersRepository = auth.orderHistoryFor(userId)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Do not show a previous foreground snapshot as if it were current.
+                trackedOrders = null
+                while (true) {
+                    try {
+                        trackedOrders = ordersRepository.loadTrackedOrders()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        trackedOrders = null
+                    }
+                    delay(15_000L)
+                }
+            }
+        }
         // Refresh on customer catalog/cart entry and store changes. Realtime is a later integration.
         LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id, customerReady) {
             val route = backStack.last()
@@ -145,8 +203,38 @@ fun App() {
             if (customerReady && userId != null && backStack.last() == Route.Cart && state.cartReady) state.refreshCart()
         }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
-        // Replace with account-scoped server state once the order read contract is verified.
-        val orderHistory: OrderHistory = OrderHistory.NotConnected
+        var orderHistory by remember(userId) { mutableStateOf<OrderHistory>(OrderHistory.Loading) }
+        var historyRetry by remember(userId) { mutableStateOf(0) }
+        var historyRefreshing by remember(userId) { mutableStateOf(false) }
+        val historyRoute = backStack.last()
+        val historyVisible = historyRoute == Route.OrderHistory ||
+            (historyRoute is Route.OrderDetail && historyRoute.ownerId == userId)
+        LaunchedEffect(userId, customerReady, historyRoute, historyRetry, latestOrderEvent) {
+            if (userId == null || !customerReady || !historyVisible || auth == null) {
+                orderHistory = OrderHistory.Loading
+                historyRefreshing = false
+                return@LaunchedEffect
+            }
+            historyRefreshing = true
+            if (orderHistory !is OrderHistory.Ready) orderHistory = OrderHistory.Loading
+            try {
+                orderHistory = auth.orderHistoryFor(userId).load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                orderHistory = OrderHistory.Error
+            } finally {
+                historyRefreshing = false
+            }
+        }
+        // Recover a pending attempt even when the cart was already cleared by the server.
+        LaunchedEffect(state, customerReady) {
+            if (userId != null && customerReady && state.hasUnresolvedTestOrder && backStack.last() != Route.Payment) {
+                backStack.clear()
+                backStack.add(Route.Main)
+                backStack.add(Route.Payment)
+            }
+        }
         fun push(r: Route) { backStack.add(r) }
         fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
         fun reset(r: Route) { backStack.clear(); backStack.add(r) }
@@ -223,7 +311,7 @@ fun App() {
                             state,
                             auth = auth,
                             sessionStatus = sessionStatus,
-                            onOpenCart = { push(Route.Cart) },
+                            onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
                             onOpenGroup = { if (userId != null) push(Route.GroupDetail(it)) else openAuth() },
                             onChangeBranch = { push(Route.BranchSelect) },
                             accountProfile = profile,
@@ -233,6 +321,17 @@ fun App() {
                             onOpenSettings = { push(Route.Settings) },
                             onOpenOrderHistory = { if (userId != null) push(Route.OrderHistory) else openAuth() },
                             onSignUpRequired = ::openSignUp,
+                            notificationInbox = notificationController?.inbox ?: NotificationInbox.NotConnected,
+                            notificationRefreshing = notificationController?.refreshing == true,
+                            notificationWriting = notificationController?.writing == true,
+                            notificationNotice = notificationController?.writeError ?: notificationController?.refreshError,
+                            onNotificationRead = notificationController?.let { it::read },
+                            onAllNotificationsRead = notificationController?.let { it::readAll },
+                            onRetryNotifications = notificationController?.let { it::requestRefresh },
+                            trackedOrders = trackedOrders,
+                            onOpenNotificationOrder = userId?.takeIf { customerReady }?.let { owner ->
+                                { orderId: String -> push(Route.OrderDetail(owner, orderId)) }
+                            },
                         )
                         Route.Auth -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { if (backStack.last() == Route.Auth || backStack.last() == Route.SignUp) pop() })
                         Route.SignUp -> if (auth != null) AuthScreen(auth, onBack = ::pop, onAuthenticated = { if (backStack.last() == Route.Auth || backStack.last() == Route.SignUp) pop() }, startInSignUp = true)
@@ -242,13 +341,15 @@ fun App() {
                         )
                         Route.OrderHistory -> if (userId != null) {
                             OrderHistoryScreen(userId, orderHistory, onBack = ::pop,
-                                onOpenOrder = { push(Route.OrderDetail(userId, it)) })
+                                onOpenOrder = { push(Route.OrderDetail(userId, it)) },
+                                onRetry = { historyRetry++ }, refreshing = historyRefreshing)
                         } else {
                             MemberAccessScreen("주문 내역", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
                         }
                         is Route.OrderDetail -> if (userId != null && userId == route.ownerId) {
-                            OrderDetailScreen(userId, route.orderId, orderHistory, onBack = ::pop)
+                            OrderDetailScreen(userId, route.orderId, orderHistory, onBack = ::pop,
+                                onRetry = { historyRetry++ }, refreshing = historyRefreshing)
                         } else {
                             MemberAccessScreen("주문 내역", userId == null, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
@@ -256,14 +357,29 @@ fun App() {
                         Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
                             if (userId == null) openAuth()
                             else {
+                                state.beginTestCheckout()
                                 checkoutDraft = CheckoutDraft()
-                                push(Route.Checkout)
+                                push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Checkout)
                             }
                         })
                         Route.Checkout -> CheckoutScreen(state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,
                             onPayment = { push(Route.Payment) })
-                        Route.Payment -> PaymentScreen(state, checkoutDraft, onBack = ::pop)
+                        Route.Payment -> if (userId != null && customerReady) {
+                            PaymentScreen(state, checkoutDraft, onBack = ::pop,
+                                onOpenHistory = { state.currentTab = MainTab.MY; reset(Route.Main); push(Route.OrderHistory) },
+                                onOpenReceipt = { orderId ->
+                                    state.currentTab = MainTab.MY
+                                    reset(Route.Main)
+                                    push(Route.OrderHistory)
+                                    push(Route.OrderDetail(userId, orderId))
+                                },
+                                onOpenCart = { reset(Route.Main); push(Route.Cart) },
+                                onDone = { state.currentTab = MainTab.MENU; reset(Route.Main) })
+                        } else {
+                            MemberAccessScreen("결제", true, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
                             GroupDetailScreen(state, route.groupId, onBack = ::pop)
                         } else {

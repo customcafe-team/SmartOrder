@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.data.FakeData
@@ -101,14 +102,14 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        StaffDashboardHeader(tab, storeName)
+                        StaffDashboardHeader(storeName)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             StaffAccount(profile, email, store, signingOut, accountNotice, onSignOut)
                         }
                     }
                 }
                 repository.storeId == null -> Column(Modifier.fillMaxSize()) {
-                    StaffDashboardHeader(tab, storeName)
+                    StaffDashboardHeader(storeName)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         StaffMessage("담당 매장이 지정된 직원 계정이 필요해요.")
                     }
@@ -141,11 +142,10 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
 }
 
 @Composable
-private fun StaffDashboardHeader(tab: StaffTab, storeName: String) {
+private fun StaffDashboardHeader(storeName: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("siso coffee · STAFF", color = Walnut, style = MaterialTheme.typography.labelLarge)
-        Text(tab.label, style = MaterialTheme.typography.headlineSmall)
         Column(Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(14.dp)) {
             Text("담당 매장", color = Muted, style = MaterialTheme.typography.labelMedium)
             Text(storeName, style = MaterialTheme.typography.titleMedium)
@@ -326,7 +326,7 @@ private fun StaffMenus(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(Modifier.fillMaxSize()) {
-                StaffDashboardHeader(StaffTab.STORE, storeName)
+                StaffDashboardHeader(storeName)
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -453,12 +453,8 @@ private fun StaffMenuDetailPage(menu: MenuItem, busy: Boolean, onDismiss: () -> 
     }
 }
 
-private fun orderLabel(status: String): String = when (status) {
-    "CONFIRMED" -> "신규 주문"
-    "RECEIVED" -> "준비 중"
-    "READY" -> "준비 완료"
-    else -> "상태 확인 필요 ($status)"
-}
+private fun orderLabel(status: String): String =
+    staffOrderStage(status)?.label ?: "상태 확인 필요 ($status)"
 
 @Composable
 private fun StaffOrders(
@@ -475,7 +471,7 @@ private fun StaffOrders(
     var notice by remember(repository) { mutableStateOf<String?>(null) }
     var busy by remember(repository) { mutableStateOf(false) }
     var reload by remember(repository) { mutableStateOf(0) }
-    var filter by remember(repository) { mutableStateOf<String?>(null) }
+    var filter by remember(repository) { mutableStateOf<StaffOrderStage?>(null) }
     var loadFailed by remember(repository) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -521,20 +517,19 @@ private fun StaffOrders(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(Modifier.fillMaxSize()) {
-                StaffDashboardHeader(StaffTab.ORDERS, storeName)
+                StaffDashboardHeader(storeName)
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("CONFIRMED", "RECEIVED", "READY").forEach { status ->
-                            Column(Modifier.weight(1f).background(if (filter == status) Sand else Cream, RoundedCornerShape(10.dp))
-                                .clickable { filter = if (filter == status) null else status }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(if (loading || loadFailed) "—" else orders.count { it.status == status }.toString(), style = MaterialTheme.typography.titleLarge)
-                                Text(orderLabel(status), style = MaterialTheme.typography.labelSmall)
+                        StaffOrderStage.entries.forEach { stage ->
+                            Column(Modifier.weight(1f).background(if (filter == stage) Sand else Cream, RoundedCornerShape(10.dp))
+                                .clickable { filter = if (filter == stage) null else stage }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(if (loading || loadFailed) "—" else orders.count { staffOrderStage(it.status) == stage }.toString(), style = MaterialTheme.typography.titleLarge)
+                                Text(stage.label, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
-                    if (filter != null) TextButton(onClick = { filter = null }) { Text("전체 주문 보기") }
                     notice?.let { Text(it, color = Muted) }
-                    val visible = orders.filter { filter == null || it.status == filter }
+                    val visible = orders.filter { filter == null || staffOrderStage(it.status) == filter }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         state = listState,
@@ -549,18 +544,62 @@ private fun StaffOrders(
                             }
                         }
                         items(visible, key = { it.id }) { order ->
-                            OutlinedCard(Modifier.fillMaxWidth().clickable(enabled = !busy && !loading) { onSelect(order); notice = null }) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text(orderLabel(order.status), color = Walnut, style = MaterialTheme.typography.labelLarge)
-                                    Text("주문 ${order.id.takeLast(8)}", style = MaterialTheme.typography.titleMedium)
-                                    Text(order.createdAt.replace('T', ' '), style = MaterialTheme.typography.bodySmall, color = Muted)
-                                    Text("${if (order.orderType == "GROUP") "그룹 주문" else if (order.orderType == "PERSONAL") "개인 주문" else order.orderType} · ${order.totalAmount.toWon()}")
-                                    Text("주문 상세 보기 ›", color = Walnut)
-                                }
+                            StaffOrderCard(order, menus, enabled = !busy && !loading) {
+                                onSelect(order)
+                                notice = null
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffOrderCard(
+    order: StaffOrder,
+    menus: Map<String, String>,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val stage = staffOrderStage(order.status)
+    val preview = staffOrderMenuPreview(
+        order.previewItems.orEmpty().map { it.menuId to it.quantity }, menus,
+    )
+    OutlinedCard(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("주문 ${order.id.takeLast(8)}", modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.background(if (stage == StaffOrderStage.PREPARING) Sand else Cream,
+                    RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    Text(orderLabel(order.status), color = Espresso, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (preview.labels.isEmpty()) {
+                    Text("메뉴 정보 확인 필요", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                } else {
+                    preview.labels.forEach { label ->
+                        Text(label, style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (preview.additionalCount > 0) {
+                        Text("외 ${preview.additionalCount}개", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    }
+                }
+            }
+            HorizontalDivider(color = Hairline)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(staffOrderTimeLabel(order.createdAt), modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text("상세 →", style = MaterialTheme.typography.labelLarge, color = Walnut)
             }
         }
     }
@@ -589,8 +628,7 @@ private fun StaffOrderDetailPage(repository: StaffRepository, order: StaffOrder,
             Text(orderLabel(order.status), color = Walnut, style = MaterialTheme.typography.labelLarge)
             Text("주문 ${order.id.takeLast(8)}", style = MaterialTheme.typography.headlineSmall)
             Text("주문번호 ${order.id}", style = MaterialTheme.typography.bodySmall, color = Muted)
-            Text(order.createdAt.replace('T', ' '), style = MaterialTheme.typography.bodySmall, color = Muted)
-            Text(if (order.orderType == "GROUP") "그룹 주문" else if (order.orderType == "PERSONAL") "개인 주문" else order.orderType)
+            Text(staffOrderTimeLabel(order.createdAt), style = MaterialTheme.typography.bodySmall, color = Muted)
             Text(when (order.pickupMode) { "STORE" -> "매장 이용"; "PICKUP" -> "포장"; else -> order.pickupMode })
             Text("결제 금액 ${order.totalAmount.toWon()}", style = MaterialTheme.typography.titleMedium)
             HorizontalDivider(color = Hairline)
@@ -631,7 +669,7 @@ private fun StaffOrderDetailPage(repository: StaffRepository, order: StaffOrder,
                 onClick = onAdvance,
                 enabled = !busy && !failed && !lines.isNullOrEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(20.dp),
-            ) { Text(if (busy) "처리 중" else if (next == "RECEIVED") "주문 접수" else "준비 완료") }
+            ) { Text(if (busy) "처리 중" else "준비 완료") }
         }
     }
 }

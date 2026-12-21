@@ -3,6 +3,9 @@ package com.cafeorder.app.repository
 import com.cafeorder.app.data.CafeLocalStore
 import com.cafeorder.app.data.FakeData
 import com.cafeorder.app.model.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 
 /**
  * 서버 연동 전 사용하는 로컬 데이터 계층.
@@ -82,6 +85,20 @@ class LocalCafeRepository(
 
     fun saveCart(items: List<ConfiguredCartItem>) {
         storage?.write("cart", encodeCart(items))
+    }
+
+    // Only the pending test attempt, not an authoritative order or payment, is stored locally.
+    fun loadPendingTestOrder(): PendingTestOrder? {
+        if (!accountScoped || accountId == null) return null
+        val value = storage?.read("pending_test_order").orEmpty()
+        return if (value.isBlank()) null else Json.decodeFromString<PendingTestOrder>(value)
+            .also { check(it.cartRows.all { row -> row.userId == accountId }) }
+    }
+
+    fun savePendingTestOrder(attempt: PendingTestOrder?) {
+        check(accountScoped && accountId != null)
+        check(attempt == null || attempt.cartRows.all { it.userId == accountId })
+        checkNotNull(storage).write("pending_test_order", attempt?.let { Json.encodeToString(it) }.orEmpty())
     }
 
     fun loadGroupNickname(groupId: String, userId: String): String? =
