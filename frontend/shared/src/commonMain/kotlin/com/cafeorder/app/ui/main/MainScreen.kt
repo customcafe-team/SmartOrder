@@ -1,6 +1,11 @@
 package com.cafeorder.app.ui.main
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -24,7 +29,10 @@ import com.cafeorder.app.ui.profile.ProfileScreen
 import com.cafeorder.app.ui.store.StoreScreen
 import com.cafeorder.app.ui.menu.MenuDetailScreen
 import com.cafeorder.app.model.NotificationInbox
+import com.cafeorder.app.model.TrackedOrders
+import com.cafeorder.app.model.TrackedOrder
 import com.cafeorder.app.ui.notification.NotificationScreen
+import com.cafeorder.app.ui.components.OrderProgressSteps
 
 /** 하단 탭: 메뉴 / 찜 / 알림 / 그룹 / 내 정보 */
 @Composable
@@ -42,11 +50,16 @@ fun MainScreen(
     onOpenSettings: () -> Unit,
     onOpenOrderHistory: () -> Unit,
     onSignUpRequired: () -> Unit,
-    // 서버 명세 확정 후 App에서 로그인 회원의 상태 및 실제 읽음 콜백을 전달한다.
+    // Account-scoped server state from App.
     notificationInbox: NotificationInbox = NotificationInbox.NotConnected,
+    notificationRefreshing: Boolean = false,
+    notificationWriting: Boolean = false,
+    notificationNotice: String? = null,
     onNotificationRead: ((String) -> Unit)? = null,
     onAllNotificationsRead: (() -> Unit)? = null,
     onRetryNotifications: (() -> Unit)? = null,
+    onOpenNotificationOrder: ((String) -> Unit)? = null,
+    trackedOrders: TrackedOrders? = null,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val signedIn = state.canUseMemberFeatures && user != null
@@ -79,11 +92,39 @@ fun MainScreen(
                         onRead = onNotificationRead,
                         onReadAll = onAllNotificationsRead,
                         onRetry = onRetryNotifications,
+                        refreshing = notificationRefreshing,
+                        writing = notificationWriting,
+                        notice = notificationNotice,
+                        onOpenOrder = onOpenNotificationOrder,
                     ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
                     MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
                         else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
                     MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
                         profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired)
+                }
+            }
+            val visibleOrders = trackedOrders?.forAccount(if (signedIn) user?.id else null).orEmpty()
+            if (visibleOrders.isNotEmpty() && onOpenNotificationOrder != null) {
+                Column(
+                    Modifier.fillMaxWidth().background(Paper)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val remaining = (visibleOrders.size - 3).coerceAtLeast(0)
+                    if (remaining > 0) {
+                        TextButton(
+                            onClick = onOpenOrderHistory,
+                            modifier = Modifier.align(Alignment.End),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) { Text("외 ${remaining}건 · 주문 내역 보기 →", style = MaterialTheme.typography.labelMedium) }
+                    }
+                    visibleOrders.take(3).forEach { order ->
+                        TrackedOrderBar(
+                            order = order,
+                            storeName = state.branches.firstOrNull { it.id == order.storeId }?.name,
+                            onClick = { onOpenNotificationOrder(order.id) },
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = Hairline)
@@ -111,6 +152,34 @@ fun MainScreen(
                 }
             }
         }
+    }
+}
+
+/** Individual compact cards stack above the bottom navigation. */
+@Composable
+private fun TrackedOrderBar(order: TrackedOrder, storeName: String?, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Espresso, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val orderLabel = "${if (order.isTestOrder) "테스트 " else ""}주문 ${order.id.takeLast(8)}"
+            Text(
+                if (storeName.isNullOrBlank()) orderLabel else "$orderLabel · $storeName",
+                modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Paper,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text("상세 →", color = Paper, style = MaterialTheme.typography.labelMedium)
+        }
+        OrderProgressSteps(
+            stage = order.stage, foreground = Paper, background = Espresso,
+            pendingLine = Sand.copy(alpha = .45f), pendingText = Sand.copy(alpha = .8f),
+            compact = true,
+        )
     }
 }
 

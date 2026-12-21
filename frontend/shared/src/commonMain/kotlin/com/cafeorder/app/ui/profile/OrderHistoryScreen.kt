@@ -16,7 +16,9 @@ import androidx.compose.ui.unit.dp
 import com.cafeorder.app.model.HistoryOrder
 import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.OrderHistoryFilter
+import com.cafeorder.app.model.progressStage
 import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.ui.components.OrderProgressSteps
 import com.cafeorder.app.ui.components.toWon
 import com.cafeorder.app.ui.theme.*
 
@@ -27,11 +29,13 @@ fun OrderHistoryScreen(
     onBack: () -> Unit,
     onOpenOrder: (String) -> Unit,
     onRetry: (() -> Unit)? = null,
+    refreshing: Boolean = false,
 ) {
-    var filter by remember(userId) { mutableStateOf(OrderHistoryFilter.ALL) }
+    var filter by remember(userId) { mutableStateOf(OrderHistoryFilter.PERSONAL) }
     val visible = history.forAccount(userId)
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("주문 내역", onBack)
+        if (refreshing && visible is OrderHistory.Ready) LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OrderHistoryFilter.entries.forEach { option ->
@@ -41,19 +45,27 @@ fun OrderHistoryScreen(
             }
         }
         HorizontalDivider(color = Hairline)
-        when (visible) {
-            OrderHistory.NotConnected -> HistoryMessage("주문 내역 연동 준비 중이에요.", "서버 연동 후 실제 주문 내역을 확인할 수 있어요.")
-            OrderHistory.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            OrderHistory.Error -> HistoryMessage("주문 내역을 불러오지 못했어요.", "인터넷 연결을 확인해 주세요.", onRetry)
-            is OrderHistory.Ready -> {
-                val orders = visible.filtered(userId, filter)
-                if (orders.isEmpty()) {
-                    HistoryMessage("주문 내역이 없어요.", "해당 주문 유형의 내역이 없습니다.")
-                } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(orders, key = { it.id }) { order ->
-                            HistoryOrderCard(order) { onOpenOrder(order.id) }
+        if (filter == OrderHistoryFilter.GROUP) {
+            HistoryMessage("그룹 주문 내역 연동 준비 중이에요.", "그룹 주문 기능이 연결되면 확인할 수 있어요.")
+        } else {
+            if (filter == OrderHistoryFilter.ALL) {
+                Text("현재는 개인 주문 내역만 제공돼요.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+            when (visible) {
+                OrderHistory.NotConnected -> HistoryMessage("주문 내역 연동 준비 중이에요.", "서버 연동 후 실제 주문 내역을 확인할 수 있어요.")
+                OrderHistory.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                OrderHistory.Error -> HistoryMessage("주문 내역을 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
+                is OrderHistory.Ready -> {
+                    val orders = visible.filtered(userId, filter)
+                    if (orders.isEmpty()) {
+                        HistoryMessage("주문 내역이 없어요.", "아직 조회할 개인 주문이 없어요.")
+                    } else {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(orders, key = { it.id }) { order ->
+                                HistoryOrderCard(order) { onOpenOrder(order.id) }
+                            }
                         }
                     }
                 }
@@ -94,21 +106,35 @@ private fun HistoryOrderCard(order: HistoryOrder, onOpen: () -> Unit) {
 }
 
 @Composable
-fun OrderDetailScreen(userId: String, orderId: String, history: OrderHistory, onBack: () -> Unit) {
-    val order = history.find(userId, orderId)
+fun OrderDetailScreen(
+    userId: String,
+    orderId: String,
+    history: OrderHistory,
+    onBack: () -> Unit,
+    onRetry: (() -> Unit)? = null,
+    refreshing: Boolean = false,
+) {
+    val visible = history.forAccount(userId)
+    val order = visible.find(userId, orderId)
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("주문 상세", onBack)
-        if (order == null) {
-            HistoryMessage("주문 정보를 확인할 수 없어요.", "주문 내역으로 돌아가 다시 확인해 주세요.")
+        if (refreshing && visible is OrderHistory.Ready) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (visible == OrderHistory.Loading) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (visible == OrderHistory.Error) {
+            HistoryMessage("주문 정보를 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
+        } else if (order == null) {
+            HistoryMessage("주문 정보를 확인할 수 없어요.", "다시 시도하거나 이전 화면으로 돌아가 주세요.", onRetry)
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OrderProgressTimeline(order)
+                HorizontalDivider(color = Hairline)
                 Text(order.storeName, style = MaterialTheme.typography.titleLarge, color = Espresso)
                 HistoryField("주문 번호", order.id)
                 HistoryField("주문 일시", order.orderedAtLabel)
                 HistoryField("주문 유형", order.typeLabel)
                 HistoryField("이용 방법", order.pickupLabel)
-                HistoryField("주문 상태", order.statusLabel)
                 HorizontalDivider(color = Hairline)
                 Text("주문 메뉴", style = MaterialTheme.typography.titleMedium)
                 if (order.items.isEmpty()) Text("상세 메뉴 정보 확인 필요", color = Muted)
@@ -124,6 +150,27 @@ fun OrderDetailScreen(userId: String, orderId: String, history: OrderHistory, on
                 HistoryField("결제 상태", order.paymentStatusLabel)
                 HistoryField("주문 총액", order.totalAmount?.toWon() ?: "확인 필요")
                 if (order.orderType == "GROUP") Text("주문 총액은 개인 결제액과 다를 수 있어요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Compact status stepper; no per-stage timestamps are implied. */
+@Composable
+private fun OrderProgressTimeline(order: HistoryOrder) {
+    val stage = order.progressStage
+    Column(
+        Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = Espresso)
+        if (stage != null) {
+            OrderProgressSteps(stage, foreground = Espresso, background = Cream,
+                pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
+        } else {
+            // Cancellation/refund or an unverified payment is not a normal progress sequence.
+            if (order.status != "CANCELLED" && order.status != "REFUNDED") {
+                Text(order.paymentStatusLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

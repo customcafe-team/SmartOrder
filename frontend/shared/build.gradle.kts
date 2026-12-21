@@ -22,10 +22,13 @@ require(cafeUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]+)?/?").match
 require(cafeKey.isEmpty() || Regex("sb_publishable_[A-Za-z0-9_-]+").matches(cafeKey)) {
     "Use only a Supabase publishable key in local.properties"
 }
+// Opt-in for the development RPC only. Never enable in a distributed production build.
+val testOrdersEnabled = cafeLocalProperties.getProperty("cafe.testOrders.enabled", "false").trim() == "true"
 val cafeConfigDir = layout.buildDirectory.dir("generated/cafeSupabaseConfig")
 val generateCafeSupabaseConfig = tasks.register("generateCafeSupabaseConfig") {
     inputs.property("projectUrl", cafeUrl)
     inputs.property("publishableKey", cafeKey)
+    inputs.property("testOrdersEnabled", testOrdersEnabled)
     outputs.dir(cafeConfigDir)
     doLast {
         val output = outputs.files.singleFile.resolve("com/cafeorder/app/data/remote/CafeSupabaseConfig.kt")
@@ -35,6 +38,7 @@ val generateCafeSupabaseConfig = tasks.register("generateCafeSupabaseConfig") {
             internal object CafeSupabaseConfig {
                 const val projectUrl = "${inputs.properties["projectUrl"]}"
                 const val publishableKey = "${inputs.properties["publishableKey"]}"
+                const val testOrdersEnabled = ${inputs.properties["testOrdersEnabled"]}
             }
         """.trimIndent() + "\n")
     }

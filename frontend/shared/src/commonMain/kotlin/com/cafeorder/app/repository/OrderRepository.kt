@@ -1,8 +1,10 @@
 package com.cafeorder.app.repository
 
+import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.model.MAX_CART_QUANTITY
 import com.cafeorder.app.model.MenuOptions
 import com.cafeorder.app.model.ServerCartItem
+import com.cafeorder.app.model.TEST_ORDER_KEY_PREFIX
 import com.cafeorder.app.model.toCartJson
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -11,6 +13,7 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -28,14 +31,26 @@ interface OrderRepository {
     suspend fun removeCartItem(previous: ServerCartItem)
     suspend fun createPersonalOrder(
         storeId: String,
-        pickupMode: String = "PICKUP",
-        requestNote: String? = null,
-        idempotencyKey: String? = null,
+        pickupMode: String,
+        requestNote: String?,
+        idempotencyKey: String,
     ): CreatedOrderResult
+    suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult?
 }
 
 @Serializable
 private data class DeletedCartItem(val id: String)
+
+@Serializable
+private data class ExistingPersonalOrder(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("store_id") val storeId: String,
+    @SerialName("order_type") val orderType: String,
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    @SerialName("total_amount") val totalAmount: Int,
+    val status: String,
+)
 
 @Serializable
 private data class CreatePersonalOrderRpcResult(
@@ -131,25 +146,51 @@ class SupabaseOrderRepository(
         storeId: String,
         pickupMode: String,
         requestNote: String?,
-        idempotencyKey: String?,
+        idempotencyKey: String,
     ): CreatedOrderResult {
         requireOwnSession()
+        check(CafeSupabaseConfig.testOrdersEnabled) { "Development test orders disabled" }
+        require(storeId.isNotBlank() && pickupMode in setOf("STORE", "PICKUP") && idempotencyKey.startsWith(TEST_ORDER_KEY_PREFIX))
         val result = client.postgrest.rpc(
             function = "create_personal_order",
             parameters = buildJsonObject {
                 put("p_user_id", userId)
                 put("p_store_id", storeId)
                 put("p_pickup_mode", pickupMode)
-                if (!requestNote.isNullOrBlank()) put("p_request_note", requestNote.trim())
-                if (!idempotencyKey.isNullOrBlank()) put("p_idempotency_key", idempotencyKey)
+                // The SQL function has five required arguments, including nullable request_note.
+                if (requestNote.isNullOrBlank()) put("p_request_note", JsonNull)
+                else put("p_request_note", requestNote.trim())
+                put("p_idempotency_key", idempotencyKey)
             },
         ).decodeAs<CreatePersonalOrderRpcResult>()
         requireOwnSession()
+        check(result.orderId.isNotBlank() && result.totalAmount > 0)
         return CreatedOrderResult(
             orderId = result.orderId,
             totalAmount = result.totalAmount,
             status = result.status,
             duplicate = result.duplicate,
         )
+    }
+
+    override suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult? {
+        requireOwnSession()
+        val rows = client.from("orders").select(columns = Columns.list(
+            "id", "user_id", "store_id", "order_type", "idempotency_key", "total_amount", "status",
+        )) {
+            filter {
+                eq("user_id", userId)
+                eq("store_id", storeId)
+                eq("order_type", "PERSONAL")
+                eq("idempotency_key", idempotencyKey)
+            }
+        }.decodeList<ExistingPersonalOrder>()
+        requireOwnSession()
+        check(rows.size <= 1)
+        val found = rows.singleOrNull() ?: return null
+        check(found.userId == userId && found.storeId == storeId &&
+            found.orderType == "PERSONAL" && found.idempotencyKey == idempotencyKey &&
+            found.id.isNotBlank() && found.totalAmount > 0)
+        return CreatedOrderResult(found.id, found.totalAmount, found.status, duplicate = true)
     }
 }

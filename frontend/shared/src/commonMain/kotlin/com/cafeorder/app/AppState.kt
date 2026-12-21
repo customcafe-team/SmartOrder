@@ -16,6 +16,10 @@ import com.cafeorder.app.repository.FavoriteRepository
 import com.cafeorder.app.repository.FavoriteSnapshot
 import com.cafeorder.app.repository.FavoriteTarget
 import com.cafeorder.app.repository.OrderRepository
+import com.cafeorder.app.repository.CreatedOrderResult
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import kotlin.uuid.Uuid
+import kotlin.uuid.ExperimentalUuidApi
 
 enum class MainTab(val symbol: String, val label: String) {
     MENU("M", "메뉴"),
@@ -39,6 +43,7 @@ class AppState(
     private val remoteFavorites: FavoriteRepository? = null,
     private val favoriteScope: CoroutineScope? = null,
     private val remoteOrders: OrderRepository? = null,
+    val testOrdersEnabled: Boolean = false,
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -171,7 +176,7 @@ class AppState(
     var profile by mutableStateOf(repository.loadProfile())
     val cart = mutableStateListOf<ConfiguredCartItem>()
     val hasRemoteCart: Boolean get() = remoteOrders != null
-    val cartEditEligible: Boolean get() = cartReady && (remoteOrders == null || (menuCatalogLoaded && !isLoadingMenus && menuLoadError == null))
+    val cartEditEligible: Boolean get() = !hasUnresolvedTestOrder && cartReady && (remoteOrders == null || (menuCatalogLoaded && !isLoadingMenus && menuLoadError == null))
     val canEditCart: Boolean get() = cartEditEligible && !cartBusy
     var cartReady by mutableStateOf(remoteOrders == null)
         private set
@@ -182,6 +187,136 @@ class AppState(
     var cartError by mutableStateOf<String?>(null)
         private set
     private var serverCartRows: List<ServerCartItem> = emptyList()
+
+    // Persisted attempt is independent of navigation and cart refresh. A broken local record
+    // is treated as unresolved rather than silently allowing a second order.
+    private val restoredTestOrder = runCatching { if (remoteOrders != null) repository.loadPendingTestOrder() else null }
+    var pendingTestOrder by mutableStateOf(restoredTestOrder.getOrNull())
+        private set
+    val hasUnresolvedTestOrder: Boolean get() = pendingTestOrder != null || restoredTestOrder.isFailure
+    var testOrderReceipt by mutableStateOf<TestOrderReceipt?>(null)
+        private set
+    var testOrderError by mutableStateOf<String?>(if (restoredTestOrder.isFailure)
+        "이전 주문 시도 기록을 확인할 수 없어요. 주문 내역과 DB를 먼저 확인해 주세요." else null)
+        private set
+    var testOrderBusy by mutableStateOf(false)
+        private set
+
+    fun beginTestCheckout() {
+        if (hasUnresolvedTestOrder || testOrderBusy) return
+        testOrderReceipt = null
+        testOrderError = null
+    }
+
+    private fun clearPendingTestOrder() {
+        repository.savePendingTestOrder(null)
+        pendingTestOrder = null
+    }
+
+    private fun confirmTestOrder(attempt: PendingTestOrder, result: CreatedOrderResult) {
+        testOrderReceipt = TestOrderReceipt(result.orderId, result.totalAmount, attempt.expectedAmount, result.status, result.duplicate)
+        clearPendingTestOrder()
+        testOrderError = null
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
+    suspend fun submitTestOrder(draft: CheckoutDraft) {
+        val remote = remoteOrders ?: return
+        if (testOrderBusy || cartBusy || !testOrdersEnabled || restoredTestOrder.isFailure || testOrderReceipt != null) return
+
+        // On an ambiguous response, use the original attempt. Never replace its key with a new one.
+        val existing = pendingTestOrder
+        val branch = checkoutBranch
+        val service = draft.serviceType
+        val attempt = existing ?: run {
+            if (!canOrderCart || branch == null || service == null || cartTotal <= 0 || draft.request.length > MAX_ORDER_REQUEST_LENGTH) return
+            PendingTestOrder(TEST_ORDER_KEY_PREFIX + Uuid.random().toString(), branch.id, service.rpcPickupMode,
+                draft.request.trim(), cartTotal, serverCartRows.toList())
+        }
+
+        testOrderBusy = true
+        cartBusy = true
+        testOrderError = null
+        var reloadAfter = false
+        try {
+            // Recover a lost response before inspecting the cart (the server may already have emptied it).
+            if (existing != null) {
+                val found = remote.findPersonalOrder(attempt.storeId, attempt.idempotencyKey)
+                if (found != null) {
+                    confirmTestOrder(attempt, found)
+                    reloadAfter = true
+                    return
+                }
+            }
+
+            applyServerCart(remote.loadCart())
+            cartReady = true
+            loadMenus()
+            loadBranches()
+            // Do not silently place a different order on a changed cart or price.
+            if (!attempt.matches(serverCartRows, cartTotal, checkoutBranch?.id) || !cartOrderEligible) {
+                testOrderError = if (existing != null)
+                    "이전 주문 결과를 확인하지 못했고 장바구니가 변경됐어요. 중복 방지를 위해 주문 내역과 DB를 확인해 주세요."
+                else "장바구니, 재고 또는 가격이 변경됐어요. 주문 정보를 다시 확인해 주세요."
+                return
+            }
+            if (existing == null) {
+                repository.savePendingTestOrder(attempt)
+                pendingTestOrder = attempt
+            }
+            val result = try {
+                remote.createPersonalOrder(attempt.storeId, attempt.pickupMode,
+                    attempt.requestNote, attempt.idempotencyKey)
+            } catch (e: PostgrestRestException) {
+                if (e.code == "P0001") {
+                    // A PL/pgSQL RAISE EXCEPTION is an explicit transaction rejection.
+                    clearPendingTestOrder()
+                    testOrderError = when {
+                        e.message.orEmpty().contains("재고가 부족") -> "재고가 부족해 주문할 수 없어요. 장바구니 수량을 확인해 주세요."
+                        e.message.orEmpty().contains("주문할 수 없는 상태") -> "품절 또는 판매 중지된 메뉴가 있어요."
+                        e.message.orEmpty().contains("장바구니") -> "주문할 메뉴가 없어요. 장바구니를 다시 확인해 주세요."
+                        else -> "서버에서 주문을 거절했어요. 계정과 주문 정보를 다시 확인해 주세요."
+                    }
+                    reloadAfter = true
+                    return
+                }
+                throw e
+            }
+            confirmTestOrder(attempt, result)
+            reloadAfter = true
+        } catch (e: CancellationException) {
+            cartReady = false
+            throw e
+        } catch (_: Exception) {
+            testOrderError = if (hasUnresolvedTestOrder)
+                "주문 결과를 아직 확인하지 못했어요. 같은 주문으로 다시 확인해 주세요."
+            else "주문 정보를 확인하지 못했어요. 다시 시도해 주세요."
+            cartReady = false
+            cartError = "장바구니를 다시 조회해 주세요."
+        } finally {
+            try {
+                if (reloadAfter) {
+                    // The RPC owns cart deletion and stock changes. Never delete based on local assumptions.
+                    try {
+                        applyServerCart(remote.loadCart())
+                        cartReady = true
+                        cartError = null
+                    } catch (e: CancellationException) {
+                        cartReady = false
+                        throw e
+                    } catch (_: Exception) {
+                        cartReady = false
+                        cartError = "장바구니를 다시 조회해 주세요."
+                    }
+                    loadMenus()
+                }
+            } finally {
+                cartBusy = false
+                testOrderBusy = false
+            }
+        }
+    }
+
 
     private fun applyServerCart(rows: List<ServerCartItem>) {
         serverCartRows = rows
@@ -216,7 +351,7 @@ class AppState(
 
     private suspend fun mutateServerCart(action: suspend (OrderRepository) -> Boolean): Boolean {
         val remote = remoteOrders ?: return false
-        if (!cartReady || cartBusy) return false
+        if (!cartReady || cartBusy || hasUnresolvedTestOrder) return false
         cartBusy = true
         cartMutating = true
         cartError = null
@@ -450,7 +585,7 @@ class AppState(
         return (stock - alreadyInCart).coerceIn(0L, MAX_CART_QUANTITY.toLong()).toInt()
     }
 
-    fun cartAddEligible(menu: MenuItem): Boolean = cartReady && remainingStock(menu) > 0
+    fun cartAddEligible(menu: MenuItem): Boolean = !hasUnresolvedTestOrder && cartReady && remainingStock(menu) > 0
     fun canAddMenu(menu: MenuItem): Boolean = !cartBusy && cartAddEligible(menu)
 
     val cartOrderEligible: Boolean get() = cartReady && cart.isNotEmpty() && cart.all { it.serverDataValid } && cart.groupBy { it.menu.id }.values.all { lines ->
@@ -460,7 +595,7 @@ class AppState(
             lines.groupBy { it.options }.values.all { variant -> variant.sumOf { it.quantity.toLong() } <= MAX_CART_QUANTITY }
     }
 
-    val canOrderCart: Boolean get() = !cartBusy && cartOrderEligible
+    val canOrderCart: Boolean get() = !hasUnresolvedTestOrder && !cartBusy && cartOrderEligible
 
     val checkoutBranch: Branch? get() = resolveCheckoutBranch(cart, branches, selectedBranch)
 

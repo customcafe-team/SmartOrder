@@ -66,6 +66,12 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     fun favoritesFor(userId: String): FavoriteRepository = SupabaseFavoriteRepository(client, userId)
     fun ordersFor(userId: String): OrderRepository = SupabaseOrderRepository(client, userId)
 
+    fun orderHistoryFor(userId: String): OrderHistoryRepository =
+        OrderHistoryRepository(client, userId, ::loadOwnProfile)
+
+    fun notificationsFor(userId: String): NotificationRepository =
+        SupabaseNotificationRepository(client, userId, ::loadOwnProfile)
+
     fun staffFor(profile: AccountProfile): StaffRepository =
         StaffRepository(client, profile, ::loadOwnProfile)
 
