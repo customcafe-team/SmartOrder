@@ -60,6 +60,7 @@ internal data class NotificationRow(
         type = type,
         relatedOrderId = relatedOrderId,
         relatedSessionId = relatedSessionId,
+        createdAt = createdAt,
     )
 }
 

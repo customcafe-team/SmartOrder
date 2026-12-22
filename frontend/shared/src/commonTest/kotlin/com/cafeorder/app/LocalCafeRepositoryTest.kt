@@ -131,4 +131,17 @@ class LocalCafeRepositoryTest {
         assertTrue(AppState(LocalCafeRepository.forAccount(store, null)).favoriteBranches.isEmpty())
         assertEquals("store-hallym", store.values["favorite_branches"])
     }
+    @Test
+    fun pinnedGroupsAreDeviceLocalAndAccountScoped() {
+        val store = MemoryStore()
+        val a = AppState(LocalCafeRepository.forAccount(store, "a"))
+        assertTrue(a.togglePinnedGroup("group-1"))
+        assertEquals(setOf("group-1"), AppState(LocalCafeRepository.forAccount(store, "a")).pinnedGroupIds)
+        assertTrue(AppState(LocalCafeRepository.forAccount(store, "b")).pinnedGroupIds.isEmpty())
+        val guest = AppState(LocalCafeRepository.forAccount(store, null))
+        assertFalse(guest.togglePinnedGroup("group-1"))
+        assertTrue(a.togglePinnedGroup("group-1"))
+        assertTrue(AppState(LocalCafeRepository.forAccount(store, "a")).pinnedGroupIds.isEmpty())
+    }
+
 }

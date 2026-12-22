@@ -1,13 +1,11 @@
 package com.cafeorder.app.ui.store
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,7 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -29,8 +26,6 @@ import com.cafeorder.app.AppState
 import com.cafeorder.app.FavoriteTab
 import com.cafeorder.app.MainTab
 import com.cafeorder.app.ui.components.FavoriteButton
-import com.cafeorder.app.ui.components.HaruAsset
-import com.cafeorder.app.ui.components.HaruImage
 import com.cafeorder.app.ui.components.MenuRow
 import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.theme.*
@@ -115,13 +110,15 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                                     "메뉴 보러 가기", { state.currentTab = MainTab.MENU }, Modifier.fillParentMaxSize())
                             }
                         } else {
-                            items(state.favoriteMenus, key = { it.id }) { menu ->
-                                MenuRow(menu, menu.availabilityLabel ?: if (state.canAddMenu(menu)) "담기" else "주문 불가", { state.menuDetail = menu },
-                                    enabled = state.canAddMenu(menu),
-                                    storeLabel = state.branches.firstOrNull { it.id == menu.storeId }?.name,
+                            items(state.favoriteMenus, key = { it.catalogId ?: it.id }) { menu ->
+                                val atSelectedStore = state.favoriteMenuAtSelectedStore(menu)
+                                val canAdd = atSelectedStore && state.canAddMenu(menu)
+                                MenuRow(menu, if (!atSelectedStore) "매장 미판매" else menu.availabilityLabel ?: if (canAdd) "담기" else "주문 불가",
+                                    { if (atSelectedStore) state.menuDetail = menu },
+                                    enabled = canAdd,
                                     isFavorite = true, onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
-                                    onOpenDetails = { state.menuDetail = menu },
-                                    useAddIcon = true, inCart = state.isMenuInCart(menu.id))
+                                    onOpenDetails = if (atSelectedStore) ({ state.menuDetail = menu }) else null,
+                                    useAddIcon = true, inCart = atSelectedStore && state.isMenuInCart(menu.id))
                             }
                         }
                     }
@@ -140,26 +137,13 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                             }
                         } else {
                             items(state.favoriteBranches, key = { it.id }) { branch ->
-                                val shape = RoundedCornerShape(8.dp)
-                                Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Hairline, shape)) {
-                                    HaruImage(HaruAsset.STOREFRONT,
-                                        Modifier.fillMaxWidth().aspectRatio(2.5f), "시소커피 브랜드 이미지")
-                                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(branch.name, fontWeight = FontWeight.SemiBold)
-                                            Text(branch.address, style = MaterialTheme.typography.bodySmall, color = Muted)
-                                            if (!branch.isOpen) Text("영업 종료", color = Muted, style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        FavoriteButton(true, { state.toggleBranchFavorite(branch.id) }, branch.name)
-                                    }
-                                    OutlinedButton(onClick = {
+                                BranchCard(branch, state.currentLocation, branch.id == state.selectedBranch?.id,
+                                    favorite = true,
+                                    onFavorite = { state.toggleBranchFavorite(branch.id) },
+                                    onSelect = {
                                         state.selectedBranch = branch
                                         state.currentTab = MainTab.MENU
-                                    }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                                        Text(if (branch.isOpen) "이 지점에서 주문" else "이 지점 메뉴 보기")
-                                    }
-                                }
+                                    })
                             }
                         }
                     }

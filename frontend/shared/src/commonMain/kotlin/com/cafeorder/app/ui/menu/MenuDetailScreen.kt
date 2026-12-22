@@ -34,6 +34,8 @@ fun MenuDetailScreen(
     onConfirm: suspend (MenuOptions, Int) -> Boolean,
     orderingEnabled: Boolean = true,
     availableQuantity: Int = MAX_CART_QUANTITY,
+    confirmFailureMessage: () -> String? = { null },
+    orderingBlockReason: String? = null,
 ) {
     var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
     var quantity by remember(menu.id) { mutableStateOf(1) }
@@ -140,9 +142,9 @@ fun MenuDetailScreen(
         }
         HorizontalDivider(color = Hairline)
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (error && !submitting) Text("담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (!submitting && (!orderingEnabled || !menu.isAvailable)) Text(menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted)
-            else if (quantity > availableQuantity) Text("장바구니에 담을 수 있는 재고가 부족해요.", color = Muted)
+            if (error && !submitting) Text(confirmFailureMessage() ?: "담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (!submitting && (!orderingEnabled || !menu.isAvailable)) Text(orderingBlockReason ?: menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            else if (quantity > availableQuantity) Text(orderingBlockReason ?: "장바구니에 담을 수 있는 재고가 부족해요.", color = Muted, style = MaterialTheme.typography.bodySmall)
             Button(onClick = {
                 if (!submitting) {
                     submitting = true

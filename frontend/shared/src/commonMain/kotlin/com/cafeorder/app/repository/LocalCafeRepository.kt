@@ -47,6 +47,26 @@ class LocalCafeRepository(
         storage?.write("branch", branch?.id.orEmpty())
     }
 
+    fun loadSearchHistory(): List<String> = loadRecentValues("store_search_history", 10)
+    fun saveSearchHistory(values: List<String>) = saveRecentValues("store_search_history", values, 10)
+    fun loadRecentBranchIds(): List<String> = loadRecentValues("recent_selected_branches", 20)
+    fun saveRecentBranchIds(values: List<String>) = saveRecentValues("recent_selected_branches", values, 20)
+
+    private fun loadRecentValues(key: String, limit: Int): List<String> = runCatching {
+        Json.decodeFromString<List<String>>(storage?.read(key).orEmpty())
+            .filter { it.isNotBlank() }.distinct().take(limit)
+    }.getOrDefault(emptyList())
+
+    private fun saveRecentValues(key: String, values: List<String>, limit: Int) {
+        storage?.write(key, Json.encodeToString(values.filter { it.isNotBlank() }.distinct().take(limit)))
+    }
+
+    fun loadLocationEnabled(): Boolean = storage?.read("nearby_location_enabled") != "false"
+    fun saveLocationEnabled(value: Boolean) { storage?.write("nearby_location_enabled", value.toString()) }
+
+    fun loadUnreadOnly(): Boolean = storage?.read("notification_unread_only") == "true"
+    fun saveUnreadOnly(value: Boolean) { storage?.write("notification_unread_only", value.toString()) }
+
     fun loadProfile(): UserProfile = (if (accountScoped) {
         UserProfile(id = accountId.orEmpty(), name = "", grade = "", membershipCode = "")
     } else FakeData.me).copy(
@@ -60,7 +80,8 @@ class LocalCafeRepository(
     fun loadFavoriteMenuIds(menus: List<MenuItem>): List<String> {
         if (!canUseMemberFeatures) return emptyList()
         val saved = storage?.read("favorite_menus").orEmpty().split(',').toSet()
-        return menus.filter { it.id in saved }.map { it.id }
+        return menus.filter { it.id in saved || it.favoriteCatalogKey in saved }
+            .map { it.favoriteCatalogKey }.distinct()
     }
 
     fun saveFavoriteMenuIds(ids: List<String>) {
@@ -77,6 +98,29 @@ class LocalCafeRepository(
     fun saveFavoriteBranchIds(ids: List<String>) {
         if (!canUseMemberFeatures) return
         storage?.write("favorite_branches", ids.joinToString(","))
+    }
+
+    fun loadPinnedGroupIds(): Set<String> {
+        if (!canUseMemberFeatures) return emptySet()
+        return runCatching {
+            Json.decodeFromString<List<String>>(storage?.read("pinned_groups").orEmpty()).toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    fun savePinnedGroupIds(ids: Set<String>) {
+        if (!canUseMemberFeatures) return
+        storage?.write("pinned_groups", Json.encodeToString(ids.sorted()))
+    }
+
+    fun loadGroupReadMarkers(): Map<String, String> {
+        if (!canUseMemberFeatures) return emptyMap()
+        return runCatching {
+            Json.decodeFromString<Map<String, String>>(storage?.read("group_read_markers").orEmpty())
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveGroupReadMarkers(markers: Map<String, String>) {
+        if (canUseMemberFeatures) storage?.write("group_read_markers", Json.encodeToString(markers))
     }
 
     // 이전 장바구니 포맷도 기본 옵션으로 복원한다.

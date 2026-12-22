@@ -5,6 +5,8 @@ import com.cafeorder.app.model.NotificationInbox
 import com.cafeorder.app.model.unreadIds
 import com.cafeorder.app.model.NotificationKind
 import com.cafeorder.app.model.kind
+import com.cafeorder.app.model.isGroupNotification
+import com.cafeorder.app.model.groupSessionTarget
 import com.cafeorder.app.model.personalOrderTarget
 import com.cafeorder.app.repository.NotificationRow
 import com.cafeorder.app.repository.notificationSnapshot
@@ -68,5 +70,16 @@ class NotificationInboxTest {
         assertEquals(false, item.isRead)
         assertFailsWith<IllegalStateException> { notificationSnapshot("user-b", listOf(row)) }
         assertFailsWith<IllegalStateException> { notificationSnapshot("user-a", listOf(row, row)) }
+    }
+
+    @Test fun groupAlertsWithoutSessionRemainNavigationCandidates() {
+        listOf("GROUP_ORDER_STARTED", "GROUP_ORDER_CONFIRMED", "GROUP_DEADLINE_1M", "GROUP_ALL_READY").forEach { type ->
+            val item = unread.copy(type = type, relatedOrderId = "ord-1", relatedSessionId = null, isRead = true)
+            assertEquals(true, item.isGroupNotification)
+            assertEquals(null, item.groupSessionTarget)
+            assertEquals(null, item.personalOrderTarget)
+        }
+        assertEquals(false, unread.copy(type = "ORDER_RECEIVED").isGroupNotification)
+        assertEquals(true, unread.copy(type = "ORDER_READY", relatedSessionId = "gos-1").isGroupNotification)
     }
 }

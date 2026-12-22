@@ -34,6 +34,8 @@ import com.cafeorder.app.repository.StaffRepository
 import com.cafeorder.app.ui.theme.*
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageMotion
+import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.components.toWon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -70,6 +72,8 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     var selectedMenu by remember(repository) { mutableStateOf<MenuItem?>(null) }
     var selectedOrder by remember(repository) { mutableStateOf<StaffOrder?>(null) }
     val detailOpen = selectedMenu != null || selectedOrder != null
+    var wasDetailOpen by remember(repository) { mutableStateOf(detailOpen) }
+    SideEffect { wasDetailOpen = detailOpen }
     LaunchedEffect(repository, revision, tab) {
         storeError = false
         if (repository.storeId != null) {
@@ -89,7 +93,15 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
         else -> "매장 확인 중"
     }
     Column(Modifier.fillMaxSize().background(Paper)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        PageMotion(
+            pageKey = Triple(tab, selectedMenu?.id, selectedOrder?.id),
+            direction = when {
+                detailOpen -> PageMotionDirection.FORWARD
+                wasDetailOpen -> PageMotionDirection.BACK
+                else -> PageMotionDirection.TAB
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 tab == StaffTab.ACCOUNT -> RefreshableContent(
                     refreshing = storeLoading,

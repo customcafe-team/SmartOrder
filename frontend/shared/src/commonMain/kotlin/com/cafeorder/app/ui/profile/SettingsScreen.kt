@@ -1,13 +1,16 @@
 package com.cafeorder.app.ui.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
@@ -21,49 +24,124 @@ fun SettingsScreen(
     state: AppState, sessionStatus: SessionStatus?, profile: AccountProfile?,
     loading: Boolean, error: Boolean, onBack: () -> Unit, onRetry: () -> Unit,
     onLoginRequired: () -> Unit,
+    signingOut: Boolean = false, signOutNotice: String? = null,
+    onSignOut: () -> Unit, onNotificationSettings: () -> Unit,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
-    Column(Modifier.fillMaxSize()) {
+    var confirmSignOut by remember(user?.id) { mutableStateOf(false) }
+    var clearHistory by remember(state) { mutableStateOf<String?>(null) }
+    var help by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("설정", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("개인정보", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionLabel("계정")
             if (user == null) {
-                Text(if (sessionStatus == SessionStatus.Initializing) "로그인 상태 확인 중" else "로그인 후 개인정보를 확인할 수 있어요.", color = Muted)
-                if (sessionStatus != SessionStatus.Initializing) {
-                    Button(onClick = onLoginRequired, shape = RoundedCornerShape(8.dp)) { Text("로그인 / 회원가입") }
-                }
+                Text(if (sessionStatus == SessionStatus.Initializing) "로그인 상태 확인 중" else "로그인 후 계정 정보를 확인할 수 있어요.",
+                    color = Muted, style = MaterialTheme.typography.bodyMedium)
+                if (sessionStatus != SessionStatus.Initializing)
+                    SettingsAction("로그인 / 회원가입", onLoginRequired)
             } else {
                 val own = profile?.takeIf { it.id == user.id }
                 val emptyLabel = when {
                     loading -> "확인 중…"
                     error -> "조회 실패"
-                    else -> "미등록 또는 조회 권한 없음"
+                    else -> "정보 없음"
                 }
                 AccountField("이름", own?.name?.takeIf { it.isNotBlank() } ?: emptyLabel)
                 AccountField("이메일", user.email ?: "미등록")
                 AccountField("회원 등급", own?.grade?.takeIf { it.isNotBlank() } ?: emptyLabel)
-                if (error || (!loading && own == null)) {
-                    Text("프로필 정보를 확인할 수 없어요. 회원 정보 등록 및 조회 권한을 확인해 주세요.", color = Muted)
-                    TextButton(onClick = onRetry) { Text("다시 조회") }
-                }
-                HorizontalDivider(color = Hairline)
-                Text("앱 설정", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("앱 시작 시 멤버십 바코드 표시 (DB 연동 후 적용)", Modifier.weight(1f))
-                    Switch(checked = state.profile.showBarcodeOnLaunch, onCheckedChange = state::setShowBarcodeOnLaunch)
-                }
+                if (error || (!loading && own == null))
+                    TextButton(onClick = onRetry) { Text("계정 정보 다시 조회") }
             }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
+            SectionLabel("앱 설정")
+            if (user != null) SettingsAction("알림 설정", onNotificationSettings)
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("위치 기반 매장 찾기", style = MaterialTheme.typography.bodyLarge)
+                    Text("현재 위치로 매장 거리 계산 · 위치 저장 안 함", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(checked = state.locationEnabled, onCheckedChange = state::updateLocationEnabled)
+            }
+            SettingsAction("최근 검색어 삭제", { clearHistory = "search" }, enabled = state.storeSearchHistory.isNotEmpty())
+            SettingsAction("최근 선택 매장 삭제", { clearHistory = "branches" }, enabled = state.recentBranchIds.isNotEmpty())
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
+            SectionLabel("서비스")
+            SettingsAction("이용 안내", { help = true })
+            if (user != null) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
+                TextButton(onClick = { confirmSignOut = true }, enabled = !signingOut,
+                    modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp)) {
+                    Text(if (signingOut) "로그아웃 중…" else "로그아웃", color = MaterialTheme.colorScheme.error)
+                }
+                signOutNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+    if (confirmSignOut) AlertDialog(
+        onDismissRequest = { confirmSignOut = false }, containerColor = Paper,
+        title = { Text("로그아웃할까요?") }, text = { Text("다시 로그인하면 주문 내역과 찜을 확인할 수 있어요.") },
+        confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
+        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } },
+    )
+    clearHistory?.let { target ->
+        val label = if (target == "search") "최근 검색어" else "최근 선택 매장"
+        AlertDialog(onDismissRequest = { clearHistory = null }, containerColor = Paper,
+            title = { Text("${label}을 삭제할까요?") },
+            text = { Text("이 기기에 저장된 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
+            confirmButton = { TextButton(onClick = {
+                if (target == "search") state.clearStoreSearchHistory() else state.clearRecentBranches()
+                clearHistory = null
+            }) { Text("삭제") } },
+            dismissButton = { TextButton(onClick = { clearHistory = null }) { Text("취소") } })
+    }
+    if (help) UsageHelpDialog { help = false }
+}
+
+/** Only in-app list presentation. This is not an OS push-notification subscription setting. */
+@Composable
+fun NotificationSettingsScreen(state: AppState, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Paper)) {
+        ScreenHeader("알림 설정", onBack)
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionLabel("알림 목록 표시")
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("안 읽은 알림만 보기", style = MaterialTheme.typography.bodyLarge)
+                    Text("알림 목록의 표시 방식만 바꿔요.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(checked = state.unreadNotificationsOnly, onCheckedChange = state::updateUnreadNotificationsOnly)
+            }
+            Text("주문·그룹 알림의 수신이나 읽음 상태는 변경하지 않아요.",
+                color = Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
+private fun SectionLabel(label: String) {
+    Text(label, color = Muted, style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(top = 5.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun SettingsAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = if (enabled) Espresso else Muted,
+            style = MaterialTheme.typography.bodyLarge)
+        if (enabled) Text("›", color = Walnut, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
 private fun AccountField(label: String, value: String) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = Muted, style = MaterialTheme.typography.bodySmall)
-        Text(value, color = Espresso, style = MaterialTheme.typography.bodyLarge)
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Text(value, Modifier.weight(1f), color = Espresso, style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
 

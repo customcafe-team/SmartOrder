@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.ui.auth.AuthScreen
 import com.cafeorder.app.ui.profile.SettingsScreen
+import com.cafeorder.app.ui.profile.MembershipGradeScreen
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import com.cafeorder.app.data.rememberCafeLocalStore
@@ -41,6 +42,8 @@ import androidx.compose.ui.Modifier
 import com.cafeorder.app.navigation.Route
 import com.cafeorder.app.ui.branch.BranchSelectScreen
 import com.cafeorder.app.ui.group.GroupDetailScreen
+import com.cafeorder.app.ui.group.GroupSettingsScreen
+import com.cafeorder.app.ui.group.GroupMembershipFormScreen
 import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.CartSyncStatus
 import com.cafeorder.app.ui.main.CheckoutScreen
@@ -54,13 +57,19 @@ import com.cafeorder.app.ui.profile.OrderHistoryScreen
 import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
+import com.cafeorder.app.ui.menu.MenuSearchScreen
+import com.cafeorder.app.ui.main.CustomerBottomBar
 import com.cafeorder.app.ui.theme.AppTheme
+import com.cafeorder.app.ui.components.PageMotion
+import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.staff.StaffDashboard
 import com.cafeorder.app.ui.staff.AccountVerificationScreen
 import androidx.compose.runtime.key
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.cafeorder.app.model.InboxNotification
+import com.cafeorder.app.model.groupSessionTarget
 import com.cafeorder.app.model.NotificationInbox
 import kotlinx.coroutines.launch
 
@@ -99,7 +108,7 @@ fun App() {
             }, remoteFavorites = userId?.let { checkNotNull(auth).favoritesFor(it) },
                 favoriteScope = favoriteScope,
                 remoteOrders = userId?.let { checkNotNull(auth).ordersFor(it) },
-                testOrdersEnabled = CafeSupabaseConfig.testOrdersEnabled).apply { currentTab = MainTab.MY }
+                testOrdersEnabled = CafeSupabaseConfig.testOrdersEnabled)
         }
         DisposableEffect(state) {
             onDispose { state.cancelFavoriteRequests() }
@@ -131,6 +140,18 @@ fun App() {
                 NotificationController(auth.notificationsFor(userId), userId)
             else null
         }
+        val groupDirectory = remember(userId, customerReady, auth) {
+            if (userId != null && customerReady && auth != null)
+                GroupDirectoryController(auth.groupsFor(userId), userId)
+            else null
+        }
+        val groupActivity = remember(userId, customerReady, auth, storage) {
+            if (userId != null && customerReady && auth != null)
+                GroupActivityController(auth.groupRoomFor(userId), LocalCafeRepository.forAccount(storage, userId), userId)
+            else null
+        }
+        var groupNotificationError by remember(userId) { mutableStateOf<String?>(null) }
+        var groupNotificationOpening by remember(userId) { mutableStateOf(false) }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(notificationController, lifecycle) {
             if (notificationController != null) {
@@ -149,7 +170,8 @@ fun App() {
                 state.loadBranches()
             }
         }
-        val backStack = remember { mutableStateListOf<Route>(Route.BranchSelect) }
+        val backStack = remember { mutableStateListOf<Route>(Route.Main) }
+        var pageDirection by remember { mutableStateOf(PageMotionDirection.FORWARD) }
         LaunchedEffect(notificationController, backStack.last(), state.currentTab) {
             if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS)
                 notificationController?.requestRefresh()
@@ -190,7 +212,7 @@ fun App() {
         LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id, customerReady) {
             val route = backStack.last()
             if (customerReady && sessionStatus != SessionStatus.Initializing &&
-                (route == Route.BranchSelect || route == Route.Cart || route == Route.Checkout ||
+                (route == Route.BranchSelect || route == Route.MenuSearch || route == Route.Cart || route == Route.Checkout ||
                     (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
                 state.loadMenus()
             }
@@ -230,14 +252,27 @@ fun App() {
         // Recover a pending attempt even when the cart was already cleared by the server.
         LaunchedEffect(state, customerReady) {
             if (userId != null && customerReady && state.hasUnresolvedTestOrder && backStack.last() != Route.Payment) {
+                pageDirection = PageMotionDirection.FORWARD
                 backStack.clear()
                 backStack.add(Route.Main)
                 backStack.add(Route.Payment)
             }
         }
-        fun push(r: Route) { backStack.add(r) }
-        fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
-        fun reset(r: Route) { backStack.clear(); backStack.add(r) }
+        fun push(r: Route) {
+            pageDirection = if (r is Route.GroupSettings) PageMotionDirection.SLIDE_FORWARD else PageMotionDirection.FORWARD
+            backStack.add(r)
+        }
+        fun pop() {
+            if (backStack.size > 1) {
+                pageDirection = if (backStack.last() is Route.GroupSettings) PageMotionDirection.SLIDE_BACK else PageMotionDirection.BACK
+                backStack.removeAt(backStack.lastIndex)
+            }
+        }
+        fun reset(r: Route) {
+            pageDirection = PageMotionDirection.TAB
+            backStack.clear()
+            backStack.add(r)
+        }
 
         fun openAuth() {
             if (auth != null && sessionStatus != SessionStatus.Initializing && userId == null && backStack.last() != Route.Auth) push(Route.Auth)
@@ -248,7 +283,7 @@ fun App() {
         }
         // Finish auth navigation even when the role gate removes the auth composable.
         LaunchedEffect(userId, staffProfile?.id) {
-            if (staffProfile != null) reset(Route.BranchSelect)
+            if (staffProfile != null) reset(Route.Main)
             else if (userId != null && (backStack.last() == Route.Auth || backStack.last() == Route.SignUp)) pop()
         }
         val accountScope = rememberCoroutineScope()
@@ -259,7 +294,7 @@ fun App() {
             accountSigningOut = true
             accountNotice = null
             accountScope.launch {
-                try { auth.signOut(); reset(Route.BranchSelect) }
+                try { auth.signOut(); reset(Route.Main) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { accountNotice = "로그아웃하지 못했어요. 다시 시도해 주세요." }
                 finally { accountSigningOut = false }
@@ -283,16 +318,24 @@ fun App() {
             }
             return@AppTheme
         }
+        val roomRoute = backStack.last() as? Route.GroupDetail
+        val activeGroupRoom = remember(auth, userId, customerReady, roomRoute) {
+            if (auth != null && userId != null && customerReady && roomRoute != null && roomRoute.ownerId == userId)
+                GroupRoomController(auth.groupRoomFor(userId), userId, roomRoute.groupId)
+            else null
+        }
         // Do not display the demo membership barcode as a real user's barcode.
-        ObserveBranchLocation(state::applyCurrentLocation)
+        if (state.locationEnabled) {
+            key(state, state.locationRefreshRequest) { ObserveBranchLocation(state::applyCurrentLocation) }
+        }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect)) {
+                if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect || backStack.last() == Route.MenuSearch)) {
                     FavoriteSyncStatus(state)
                 }
                 if (backStack.last() == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null) ||
-                    backStack.last() == Route.Checkout) CartSyncStatus(state)
-                Box(Modifier.weight(1f).fillMaxSize()) {
+                    (backStack.last() == Route.Checkout || backStack.last() == Route.MenuSearch)) CartSyncStatus(state)
+                PageMotion(backStack.last(), pageDirection, Modifier.weight(1f).fillMaxSize()) {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
                             state,
@@ -307,28 +350,66 @@ fun App() {
                             },
                             onLoginRequired = ::openAuth,
                         )
+                        Route.MenuSearch -> MenuSearchScreen(state,
+                            onBack = ::pop, onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
+                            onLoginRequired = ::openAuth)
                         Route.Main -> MainScreen(
                             state,
                             auth = auth,
                             sessionStatus = sessionStatus,
                             onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
-                            onOpenGroup = { if (userId != null) push(Route.GroupDetail(it)) else openAuth() },
+                            onOpenGroup = { id -> groupDirectory?.let { push(Route.GroupDetail(it.ownerId, id)) } },
+                            groupDirectory = groupDirectory,
+                            groupActivity = groupActivity,
+                            onCreateGroup = { groupDirectory?.let { push(Route.GroupCreate(it.ownerId)) } },
+                            onJoinGroup = { groupDirectory?.let { push(Route.GroupJoin(it.ownerId)) } },
                             onChangeBranch = { push(Route.BranchSelect) },
+                            onOpenMenuSearch = { state.menuQuery = ""; state.retainSelectedBranch(); push(Route.MenuSearch) },
                             accountProfile = profile,
                             profileLoading = profileLoading,
                             profileError = profileError,
                             onLoginRequired = ::openAuth,
                             onOpenSettings = { push(Route.Settings) },
+                            onOpenNotificationSettings = { push(Route.NotificationSettings) },
+                            onOpenMembershipGrade = { if (userId != null && customerReady) push(Route.MembershipGrade(userId)) },
                             onOpenOrderHistory = { if (userId != null) push(Route.OrderHistory) else openAuth() },
                             onSignUpRequired = ::openSignUp,
                             notificationInbox = notificationController?.inbox ?: NotificationInbox.NotConnected,
                             notificationRefreshing = notificationController?.refreshing == true,
-                            notificationWriting = notificationController?.writing == true,
-                            notificationNotice = notificationController?.writeError ?: notificationController?.refreshError,
+                            notificationWriting = notificationController?.writing == true || groupNotificationOpening,
+                            notificationNotice = groupNotificationError ?: notificationController?.writeError ?: notificationController?.refreshError,
                             onNotificationRead = notificationController?.let { it::read },
                             onAllNotificationsRead = notificationController?.let { it::readAll },
-                            onRetryNotifications = notificationController?.let { it::requestRefresh },
+                            onRetryNotifications = notificationController?.let { { groupNotificationError = null; it.requestRefresh() } },
                             trackedOrders = trackedOrders,
+                            onOpenNotificationGroup = if (groupActivity != null && groupDirectory != null && userId != null) {
+                                { item: InboxNotification ->
+                                    if (!groupNotificationOpening) {
+                                        groupNotificationOpening = true
+                                        groupNotificationError = null
+                                        accountScope.launch {
+                                            try {
+                                                groupDirectory.refresh()
+                                                while (groupDirectory.refreshing) delay(50)
+                                                val ids = groupDirectory.directory?.forAccount(userId).orEmpty().map { it.id }.toSet()
+                                                val target = groupActivity.resolveNotification(item, ids)
+                                                if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS) {
+                                                    if (target != null) push(Route.GroupDetail(userId, target))
+                                                    else groupNotificationError = if (groupDirectory.readError != null) {
+                                                        "그룹 목록을 불러오지 못했어요. 다시 확인해 주세요."
+                                                    } else if (item.groupSessionTarget == null) {
+                                                        "이 알림에 연결된 그룹 주문 정보가 없어요. 그룹 탭에서 확인해 주세요."
+                                                    } else {
+                                                        "그룹방을 찾을 수 없어요. 가입 상태를 확인해 주세요."
+                                                    }
+                                                }
+                                            } catch (e: CancellationException) { throw e }
+                                            catch (_: Exception) { groupNotificationError = "그룹방을 열지 못했어요. 다시 시도해 주세요." }
+                                            finally { groupNotificationOpening = false }
+                                        }
+                                    }
+                                }
+                            } else null,
                             onOpenNotificationOrder = userId?.takeIf { customerReady }?.let { owner ->
                                 { orderId: String -> push(Route.OrderDetail(owner, orderId)) }
                             },
@@ -338,7 +419,17 @@ fun App() {
                         Route.Settings -> SettingsScreen(
                             state, sessionStatus, profile, profileLoading, profileError,
                             onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
+                            signingOut = accountSigningOut, signOutNotice = accountNotice, onSignOut = ::signOutAccount,
+                            onNotificationSettings = { push(Route.NotificationSettings) },
                         )
+                        Route.NotificationSettings -> com.cafeorder.app.ui.profile.NotificationSettingsScreen(state, ::pop)
+                        is Route.MembershipGrade -> if (auth != null && customerReady && userId == route.ownerId) {
+                            MembershipGradeScreen(route.ownerId, profile?.takeIf { it.id == route.ownerId }?.grade,
+                                auth, onBack = ::pop)
+                        } else {
+                            MemberAccessScreen("회원 등급", true, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         Route.OrderHistory -> if (userId != null) {
                             OrderHistoryScreen(userId, orderHistory, onBack = ::pop,
                                 onOpenOrder = { push(Route.OrderDetail(userId, it)) },
@@ -380,8 +471,51 @@ fun App() {
                             MemberAccessScreen("결제", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
                         }
-                        is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
-                            GroupDetailScreen(state, route.groupId, onBack = ::pop)
+                        is Route.GroupCreate, is Route.GroupJoin -> {
+                            val owner = when (route) {
+                                is Route.GroupCreate -> route.ownerId
+                                is Route.GroupJoin -> route.ownerId
+                                else -> error("Not a group form")
+                            }
+                            if (groupDirectory != null && owner == groupDirectory.ownerId) {
+                                key(owner, route) {
+                                    GroupMembershipFormScreen(
+                                        controller = groupDirectory,
+                                        creating = route is Route.GroupCreate,
+                                        initialNickname = profile?.name.orEmpty(),
+                                        onBack = ::pop,
+                                        onSuccess = { id ->
+                                            pop()
+                                            push(Route.GroupDetail(owner, id))
+                                        },
+                                    )
+                                }
+                            } else {
+                                MemberAccessScreen("그룹", userId == null, sessionStatus == SessionStatus.Initializing,
+                                    auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                            }
+                        }
+                        is Route.GroupSettings -> if (groupDirectory != null && route.ownerId == groupDirectory.ownerId) {
+                            key(route.ownerId, route.groupId) {
+                                GroupSettingsScreen(groupDirectory, route.groupId, pinned = route.groupId in state.pinnedGroupIds,
+                                    onTogglePin = { state.togglePinnedGroup(route.groupId) }, onBack = ::pop,
+                                    onExitGroup = { state.currentTab = MainTab.GROUP; reset(Route.Main) })
+                            }
+                        } else {
+                            MemberAccessScreen("그룹 관리", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
+                        is Route.GroupDetail -> if (groupDirectory != null && activeGroupRoom != null && route.ownerId == groupDirectory.ownerId) {
+                            key(route.ownerId, route.groupId) {
+                                GroupDetailScreen(groupDirectory, activeGroupRoom, route.groupId,
+                                    branches = state.branches, branchesLoading = state.isLoadingBranches,
+                                    location = state.currentLocation,
+                                    catalogState = state,
+                                    activity = groupActivity,
+                                    onReloadBranches = { state.loadBranches() }, onBack = ::pop,
+                                    onSettings = { push(Route.GroupSettings(route.ownerId, route.groupId)) },
+                                    onOpenPersonalCart = { push(Route.Cart) })
+                            }
                         } else {
                             com.cafeorder.app.ui.profile.MemberAccessScreen(
                                 if (userId == null) "그룹" else "그룹 정보를 불러올 수 없어요",
@@ -390,6 +524,19 @@ fun App() {
                             )
                         }
                     }
+                }
+                val groupSubpage = when (val route = backStack.last()) {
+                    is Route.GroupDetail -> route.ownerId == userId
+                    is Route.GroupSettings -> route.ownerId == userId
+                    else -> false
+                }
+                if (groupSubpage && groupDirectory != null && groupDirectory.ownerId == userId) {
+                    CustomerBottomBar(
+                        MainTab.GROUP,
+                        (notificationController?.inbox ?: NotificationInbox.NotConnected).forAccount(userId).unreadCount,
+                        enabled = !groupDirectory.writing && activeGroupRoom?.writing != true && activeGroupRoom?.selectionSessionId == null && activeGroupRoom?.checkoutActionPending != true,
+                        onSelect = { tab -> state.currentTab = tab; reset(Route.Main) },
+                    )
                 }
             }
         }

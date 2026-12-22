@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
+import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.MainTab
 import com.cafeorder.app.repository.CafeAuthRepository
 import com.cafeorder.app.repository.AccountProfile
@@ -28,11 +29,14 @@ import com.cafeorder.app.ui.menu.MenuScreen
 import com.cafeorder.app.ui.profile.ProfileScreen
 import com.cafeorder.app.ui.store.StoreScreen
 import com.cafeorder.app.ui.menu.MenuDetailScreen
+import com.cafeorder.app.model.InboxNotification
 import com.cafeorder.app.model.NotificationInbox
 import com.cafeorder.app.model.TrackedOrders
 import com.cafeorder.app.model.TrackedOrder
 import com.cafeorder.app.ui.notification.NotificationScreen
 import com.cafeorder.app.ui.components.OrderProgressSteps
+import com.cafeorder.app.ui.components.PageMotion
+import com.cafeorder.app.ui.components.PageMotionDirection
 
 /** 하단 탭: 메뉴 / 찜 / 알림 / 그룹 / 내 정보 */
 @Composable
@@ -43,11 +47,14 @@ fun MainScreen(
     onOpenCart: () -> Unit,
     onOpenGroup: (String) -> Unit,
     onChangeBranch: () -> Unit,
+    onOpenMenuSearch: () -> Unit,
     accountProfile: AccountProfile?,
     profileLoading: Boolean,
     profileError: Boolean,
     onLoginRequired: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenMembershipGrade: () -> Unit,
     onOpenOrderHistory: () -> Unit,
     onSignUpRequired: () -> Unit,
     // Account-scoped server state from App.
@@ -59,98 +66,131 @@ fun MainScreen(
     onAllNotificationsRead: (() -> Unit)? = null,
     onRetryNotifications: (() -> Unit)? = null,
     onOpenNotificationOrder: ((String) -> Unit)? = null,
+    onOpenNotificationGroup: ((InboxNotification) -> Unit)? = null,
+    groupActivity: com.cafeorder.app.GroupActivityController? = null,
     trackedOrders: TrackedOrders? = null,
+    groupDirectory: GroupDirectoryController? = null,
+    onCreateGroup: () -> Unit = {},
+    onJoinGroup: () -> Unit = {},
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val signedIn = state.canUseMemberFeatures && user != null
     val visibleInbox = notificationInbox.forAccount(if (signedIn) user?.id else null)
     val initializing = sessionStatus == SessionStatus.Initializing
-    Column(Modifier.fillMaxSize()) {
-        val menu = state.menuDetail
-        if (menu != null) {
-            MenuDetailScreen(
-                menu = menu,
-                orderingEnabled = state.canAddMenu(menu),
-                availableQuantity = state.remainingStock(menu),
-                isFavorite = state.isMenuFavorite(menu.id),
-                onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
-                onBack = { state.menuDetail = null },
-                onConfirm = { options, quantity ->
-                    state.addConfiguredToCartSynced(menu, options, quantity).also { success ->
-                        if (success) state.menuDetail = null
+    val menu = state.menuDetail
+    PageMotion(
+        pageKey = menu?.id,
+        direction = if (menu != null) PageMotionDirection.FORWARD else PageMotionDirection.BACK,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            if (menu != null) {
+                MenuDetailScreen(
+                    menu = menu,
+                    orderingEnabled = state.canAddMenu(menu),
+                    availableQuantity = state.remainingStock(menu),
+                    isFavorite = state.isMenuFavorite(menu.id),
+                    onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
+                    onBack = { state.menuDetail = null },
+                    onConfirm = { options, quantity ->
+                        state.addConfiguredToCartSynced(menu, options, quantity).also { success ->
+                            if (success) state.menuDetail = null
+                        }
+                    },
+                )
+            } else {
+                PageMotion(state.currentTab, PageMotionDirection.TAB, Modifier.weight(1f).fillMaxWidth()) {
+                    when (state.currentTab) {
+                        MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired, onOpenMenuSearch)
+                        MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
+                            else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
+                        MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
+                            inbox = visibleInbox,
+                            onRead = onNotificationRead,
+                            onReadAll = onAllNotificationsRead,
+                            onRetry = onRetryNotifications,
+                            refreshing = notificationRefreshing,
+                            writing = notificationWriting,
+                            notice = notificationNotice,
+                            onOpenOrder = onOpenNotificationOrder,
+                            onOpenGroupSession = onOpenNotificationGroup,
+                            unreadOnly = state.unreadNotificationsOnly,
+                            onSetUnreadOnly = state::updateUnreadNotificationsOnly,
+                            onOpenSettings = onOpenNotificationSettings,
+                        ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
+                        MainTab.GROUP -> if (signedIn && groupDirectory != null && groupDirectory.ownerId == user?.id)
+                            GroupListScreen(groupDirectory, onOpenGroup, onCreateGroup, onJoinGroup, state.pinnedGroupIds, groupActivity)
+                        else MemberAccessScreen("그룹", !signedIn, initializing, auth != null, onLoginRequired)
+                        MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
+                            profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
+                            onOpenFavorites = { state.currentTab = MainTab.STORE },
+                            onOpenGroups = { state.currentTab = MainTab.GROUP },
+                            onOpenNotifications = { state.currentTab = MainTab.NOTIFICATIONS },
+                            onFindStore = onChangeBranch,
+                            onOpenMembershipGrade = onOpenMembershipGrade)
+                    }
+                }
+                val visibleOrders = trackedOrders?.forAccount(if (signedIn) user?.id else null).orEmpty()
+                if (visibleOrders.isNotEmpty() && onOpenNotificationOrder != null) {
+                    Column(
+                        Modifier.fillMaxWidth().background(Paper)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val remaining = (visibleOrders.size - 3).coerceAtLeast(0)
+                        if (remaining > 0) {
+                            TextButton(
+                                onClick = onOpenOrderHistory,
+                                modifier = Modifier.align(Alignment.End),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) { Text("외 ${remaining}건 · 주문 내역 보기 →", style = MaterialTheme.typography.labelMedium) }
+                        }
+                        visibleOrders.take(3).forEach { order ->
+                            TrackedOrderBar(
+                                order = order,
+                                storeName = state.branches.firstOrNull { it.id == order.storeId }?.name,
+                                onClick = { onOpenNotificationOrder(order.id) },
+                            )
+                        }
+                    }
+                }
+                CustomerBottomBar(state.currentTab, visibleInbox.unreadCount, onSelect = { state.currentTab = it })
+            }
+        }
+    }
+}
+
+/** Shared bottom bar, also used on group detail and settings pages. */
+@Composable
+fun CustomerBottomBar(
+    selected: MainTab,
+    unreadCount: Int,
+    enabled: Boolean = true,
+    onSelect: (MainTab) -> Unit,
+) {
+    HorizontalDivider(color = Hairline)
+    NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
+        MainTab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = selected == tab,
+                onClick = { onSelect(tab) },
+                enabled = enabled,
+                icon = {
+                    val unread = if (tab == MainTab.NOTIFICATIONS) unreadCount else 0
+                    if (unread > 0) {
+                        BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                            TabIcon(tab, selected == tab)
+                        }
+                    } else {
+                        TabIcon(tab, selected == tab)
                     }
                 },
+                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Espresso, selectedTextColor = Espresso,
+                    indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
+                ),
             )
-        } else {
-            Box(Modifier.weight(1f)) {
-                when (state.currentTab) {
-                    MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired)
-                    MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
-                        else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
-                    MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
-                        inbox = visibleInbox,
-                        onRead = onNotificationRead,
-                        onReadAll = onAllNotificationsRead,
-                        onRetry = onRetryNotifications,
-                        refreshing = notificationRefreshing,
-                        writing = notificationWriting,
-                        notice = notificationNotice,
-                        onOpenOrder = onOpenNotificationOrder,
-                    ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
-                    MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
-                        else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
-                    MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
-                        profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired)
-                }
-            }
-            val visibleOrders = trackedOrders?.forAccount(if (signedIn) user?.id else null).orEmpty()
-            if (visibleOrders.isNotEmpty() && onOpenNotificationOrder != null) {
-                Column(
-                    Modifier.fillMaxWidth().background(Paper)
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    val remaining = (visibleOrders.size - 3).coerceAtLeast(0)
-                    if (remaining > 0) {
-                        TextButton(
-                            onClick = onOpenOrderHistory,
-                            modifier = Modifier.align(Alignment.End),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        ) { Text("외 ${remaining}건 · 주문 내역 보기 →", style = MaterialTheme.typography.labelMedium) }
-                    }
-                    visibleOrders.take(3).forEach { order ->
-                        TrackedOrderBar(
-                            order = order,
-                            storeName = state.branches.firstOrNull { it.id == order.storeId }?.name,
-                            onClick = { onOpenNotificationOrder(order.id) },
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(color = Hairline)
-            NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
-                MainTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = state.currentTab == tab,
-                        onClick = { state.currentTab = tab },
-                        icon = {
-                            val unread = if (tab == MainTab.NOTIFICATIONS) visibleInbox.unreadCount else 0
-                            if (unread > 0) {
-                                BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
-                                    TabIcon(tab, state.currentTab == tab)
-                                }
-                            } else {
-                                TabIcon(tab, state.currentTab == tab)
-                            }
-                        },
-                        label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Espresso, selectedTextColor = Espresso,
-                            indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
-                        ),
-                    )
-                }
-            }
         }
     }
 }
