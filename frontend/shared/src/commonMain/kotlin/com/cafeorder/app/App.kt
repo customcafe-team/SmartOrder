@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import com.cafeorder.app.navigation.Route
 import com.cafeorder.app.ui.branch.BranchSelectScreen
 import com.cafeorder.app.ui.group.GroupDetailScreen
+import com.cafeorder.app.ui.group.GroupMembershipFormScreen
 import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.CartSyncStatus
 import com.cafeorder.app.ui.main.CheckoutScreen
@@ -129,6 +130,11 @@ fun App() {
         val notificationController = remember(userId, customerReady, auth) {
             if (userId != null && customerReady && auth != null)
                 NotificationController(auth.notificationsFor(userId), userId)
+            else null
+        }
+        val groupDirectory = remember(userId, customerReady, auth) {
+            if (userId != null && customerReady && auth != null)
+                GroupDirectoryController(auth.groupsFor(userId), userId)
             else null
         }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -312,7 +318,10 @@ fun App() {
                             auth = auth,
                             sessionStatus = sessionStatus,
                             onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
-                            onOpenGroup = { if (userId != null) push(Route.GroupDetail(it)) else openAuth() },
+                            onOpenGroup = { id -> groupDirectory?.let { push(Route.GroupDetail(it.ownerId, id)) } },
+                            groupDirectory = groupDirectory,
+                            onCreateGroup = { groupDirectory?.let { push(Route.GroupCreate(it.ownerId)) } },
+                            onJoinGroup = { groupDirectory?.let { push(Route.GroupJoin(it.ownerId)) } },
                             onChangeBranch = { push(Route.BranchSelect) },
                             accountProfile = profile,
                             profileLoading = profileLoading,
@@ -380,8 +389,34 @@ fun App() {
                             MemberAccessScreen("결제", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
                         }
-                        is Route.GroupDetail -> if (userId != null && state.groups.any { it.id == route.groupId }) {
-                            GroupDetailScreen(state, route.groupId, onBack = ::pop)
+                        is Route.GroupCreate, is Route.GroupJoin -> {
+                            val owner = when (route) {
+                                is Route.GroupCreate -> route.ownerId
+                                is Route.GroupJoin -> route.ownerId
+                                else -> error("Not a group form")
+                            }
+                            if (groupDirectory != null && owner == groupDirectory.ownerId) {
+                                key(owner, route) {
+                                    GroupMembershipFormScreen(
+                                        controller = groupDirectory,
+                                        creating = route is Route.GroupCreate,
+                                        initialNickname = profile?.name.orEmpty(),
+                                        onBack = ::pop,
+                                        onSuccess = { id ->
+                                            pop()
+                                            push(Route.GroupDetail(owner, id))
+                                        },
+                                    )
+                                }
+                            } else {
+                                MemberAccessScreen("그룹", userId == null, sessionStatus == SessionStatus.Initializing,
+                                    auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                            }
+                        }
+                        is Route.GroupDetail -> if (groupDirectory != null && route.ownerId == groupDirectory.ownerId) {
+                            key(route.ownerId, route.groupId) {
+                                GroupDetailScreen(groupDirectory, route.groupId, onBack = ::pop)
+                            }
                         } else {
                             com.cafeorder.app.ui.profile.MemberAccessScreen(
                                 if (userId == null) "그룹" else "그룹 정보를 불러올 수 없어요",

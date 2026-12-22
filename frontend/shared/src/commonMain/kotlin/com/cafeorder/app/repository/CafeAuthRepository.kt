@@ -72,6 +72,9 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
     fun notificationsFor(userId: String): NotificationRepository =
         SupabaseNotificationRepository(client, userId, ::loadOwnProfile)
 
+    fun groupsFor(userId: String): GroupDirectoryRepository =
+        SupabaseGroupDirectoryRepository(client, userId, ::loadOwnProfile)
+
     fun staffFor(profile: AccountProfile): StaffRepository =
         StaffRepository(client, profile, ::loadOwnProfile)
 

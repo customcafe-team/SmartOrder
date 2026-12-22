@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
+import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.MainTab
 import com.cafeorder.app.repository.CafeAuthRepository
 import com.cafeorder.app.repository.AccountProfile
@@ -60,6 +61,9 @@ fun MainScreen(
     onRetryNotifications: (() -> Unit)? = null,
     onOpenNotificationOrder: ((String) -> Unit)? = null,
     trackedOrders: TrackedOrders? = null,
+    groupDirectory: GroupDirectoryController? = null,
+    onCreateGroup: () -> Unit = {},
+    onJoinGroup: () -> Unit = {},
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val signedIn = state.canUseMemberFeatures && user != null
@@ -97,8 +101,9 @@ fun MainScreen(
                         notice = notificationNotice,
                         onOpenOrder = onOpenNotificationOrder,
                     ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
-                    MainTab.GROUP -> if (signedIn) GroupListScreen(state, onOpenGroup)
-                        else MemberAccessScreen("그룹", true, initializing, auth != null, onLoginRequired)
+                    MainTab.GROUP -> if (signedIn && groupDirectory != null && groupDirectory.ownerId == user?.id)
+                        GroupListScreen(groupDirectory, onOpenGroup, onCreateGroup, onJoinGroup)
+                    else MemberAccessScreen("그룹", !signedIn, initializing, auth != null, onLoginRequired)
                     MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
                         profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired)
                 }

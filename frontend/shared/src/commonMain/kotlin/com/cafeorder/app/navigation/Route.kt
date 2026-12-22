@@ -12,5 +12,7 @@ sealed interface Route {
     data object Cart : Route
     data object Checkout : Route
     data object Payment : Route
-    data class GroupDetail(val groupId: String) : Route
+    data class GroupDetail(val ownerId: String, val groupId: String) : Route
+    data class GroupCreate(val ownerId: String) : Route
+    data class GroupJoin(val ownerId: String) : Route
 }

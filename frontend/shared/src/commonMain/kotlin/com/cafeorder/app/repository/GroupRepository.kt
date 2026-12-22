@@ -1,6 +1,13 @@
 package com.cafeorder.app.repository
 
 import com.cafeorder.app.model.Group
+import com.cafeorder.app.model.GroupDirectory
+import com.cafeorder.app.model.GroupDirectoryItem
+import com.cafeorder.app.model.GroupDirectoryMember
+import com.cafeorder.app.model.groupNameError
+import com.cafeorder.app.model.groupNicknameError
+import com.cafeorder.app.model.groupInviteCodeError
+import io.github.jan.supabase.postgrest.query.Order
 import com.cafeorder.app.model.GroupMember
 import com.cafeorder.app.model.GroupOrderStatus
 import com.cafeorder.app.model.MenuItem
@@ -30,7 +37,6 @@ interface GroupRepository {
     suspend fun loadGroups(menus: List<MenuItem>): List<Group>
     suspend fun createGroup(
         name: String,
-        storeId: String,
         paymentMode: String = "LEADER_PAY",
         leaderNickname: String? = null,
     ): CreatedGroupResult
@@ -61,7 +67,6 @@ interface GroupRepository {
 private data class OrderGroupRow(
     val id: String,
     val name: String,
-    @SerialName("store_id") val storeId: String,
     @SerialName("leader_id") val leaderId: String,
     @SerialName("invite_code") val inviteCode: String,
     @SerialName("payment_mode") val paymentMode: String,
@@ -94,9 +99,11 @@ private data class GroupCartItemRow(
 )
 
 @Serializable
-private data class CreateGroupRpcResult(
+internal data class CreateGroupRpcResult(
     @SerialName("group_id") val groupId: String,
     @SerialName("invite_code") val inviteCode: String,
+    @SerialName("store_id") val storeId: String?,
+    val status: String,
 )
 
 @Serializable
@@ -133,7 +140,7 @@ class SupabaseGroupRepository(
 
         // 2. 그룹 정보 조회
         val groupRows = client.from("order_groups")
-            .select(columns = Columns.list("id", "name", "store_id", "leader_id", "invite_code", "payment_mode", "status")) {
+            .select(columns = Columns.list("id", "name", "leader_id", "invite_code", "payment_mode", "status")) {
                 filter { isIn("id", groupIds) }
             }.decodeList<OrderGroupRow>()
 
@@ -189,7 +196,6 @@ class SupabaseGroupRepository(
 
     override suspend fun createGroup(
         name: String,
-        storeId: String,
         paymentMode: String,
         leaderNickname: String?,
     ): CreatedGroupResult {
@@ -199,12 +205,13 @@ class SupabaseGroupRepository(
             parameters = buildJsonObject {
                 put("p_leader_id", userId)
                 put("p_name", name.trim())
-                put("p_store_id", storeId)
                 put("p_payment_mode", paymentMode)
                 if (!leaderNickname.isNullOrBlank()) put("p_leader_nickname", leaderNickname.trim())
             },
         ).decodeAs<CreateGroupRpcResult>()
         requireOwnSession()
+        check(result.groupId.isNotBlank() && result.inviteCode.isNotBlank())
+        check(result.storeId == null && result.status == "WAITING") { "Unexpected group creation result" }
         return CreatedGroupResult(result.groupId, result.inviteCode)
     }
 
@@ -340,5 +347,115 @@ class SupabaseGroupRepository(
             },
         )
         requireOwnSession()
+    }
+}
+
+/** Phase 1 API, independent of legacy demo selection/session methods. */
+interface GroupDirectoryRepository {
+    suspend fun loadDirectory(): GroupDirectory
+    suspend fun create(name: String, nickname: String): String
+    suspend fun join(code: String, nickname: String): String
+}
+
+class SupabaseGroupDirectoryRepository internal constructor(
+    private val client: SupabaseClient,
+    private val userId: String,
+    private val loadProfile: suspend (String) -> AccountProfile?,
+) : GroupDirectoryRepository {
+    private val mutations = SupabaseGroupRepository(client, userId)
+
+    private fun requireSession() {
+        check(client.auth.currentSessionOrNull()?.user?.id == userId) { "Account changed" }
+    }
+
+    private suspend fun requireCustomer() {
+        requireSession()
+        val profile = loadProfile(userId)
+        check(profile?.id == userId && profile.isActiveCustomer) { "Customer access denied" }
+        requireSession()
+    }
+
+    private suspend fun <T> pages(key: (T) -> String, fetch: suspend (LongRange) -> List<T>): List<T> {
+        val result = mutableListOf<T>()
+        val seen = mutableSetOf<String>()
+        var offset = 0L
+        while (true) {
+            requireSession()
+            val rows = fetch(offset..(offset + 99L))
+            requireSession()
+            rows.forEach { row ->
+                check(seen.add(key(row))) { "Membership changed during refresh" }
+                result.add(row)
+            }
+            if (rows.size < 100) return result
+            offset += rows.size
+        }
+    }
+
+    override suspend fun loadDirectory(): GroupDirectory {
+        requireCustomer()
+        val memberColumns = Columns.list("group_id", "user_id", "group_nickname", "role", "status", "can_start_order")
+        val own = pages<GroupMemberRow>({ it.groupId }) { page ->
+            client.from("order_group_members").select(columns = memberColumns) {
+                filter { eq("user_id", userId); eq("status", "ACTIVE") }
+                order("group_id", Order.ASCENDING)
+                range(page)
+            }.decodeList<GroupMemberRow>()
+        }
+        check(own.all { it.userId == userId && it.status == "ACTIVE" && it.groupId.isNotBlank() })
+        val result = mutableListOf<GroupDirectoryItem>()
+        for (ids in own.map { it.groupId }.chunked(50)) {
+            val groups = pages<OrderGroupRow>({ it.id }) { page ->
+                client.from("order_groups").select(columns = Columns.list(
+                    "id", "name", "leader_id", "invite_code", "payment_mode", "status",
+                )) {
+                    filter { isIn("id", ids) }
+                    order("id", Order.ASCENDING)
+                    range(page)
+                }.decodeList<OrderGroupRow>()
+            }
+            val members = pages<GroupMemberRow>({ "${it.groupId.length}:${it.groupId}${it.userId}" }) { page ->
+                client.from("order_group_members").select(columns = memberColumns) {
+                    filter { isIn("group_id", ids); eq("status", "ACTIVE") }
+                    order("group_id", Order.ASCENDING)
+                    order("user_id", Order.ASCENDING)
+                    range(page)
+                }.decodeList<GroupMemberRow>()
+            }
+            check(groups.all { it.id in ids })
+            check(members.all { it.groupId in ids && it.status == "ACTIVE" })
+            // Do not silently replace a permission/membership read failure with an empty group.
+            check(groups.map { it.id }.toSet() == ids.toSet())
+            for (group in groups) {
+                val groupMembers = members.filter { it.groupId == group.id }
+                check(groupMembers.any { it.userId == userId })
+                result += GroupDirectoryItem(
+                    group.id, group.name, group.leaderId, group.inviteCode, group.status,
+                    groupMembers.map {
+                        GroupDirectoryMember(it.userId, it.groupNickname, it.role, it.canStartOrder)
+                    }.sortedBy { it.userId != group.leaderId },
+                )
+            }
+        }
+        requireCustomer()
+        return GroupDirectory(userId, result.sortedBy { it.name })
+    }
+
+    override suspend fun create(name: String, nickname: String): String {
+        require(groupNameError(name) == null && groupNicknameError(nickname) == null)
+        requireCustomer()
+        val result = mutations.createGroup(name, "LEADER_PAY", nickname)
+        requireSession()
+        check(result.groupId.isNotBlank())
+        return result.groupId
+    }
+
+    override suspend fun join(code: String, nickname: String): String {
+        require(groupInviteCodeError(code) == null && groupNicknameError(nickname) == null)
+        requireCustomer()
+        val result = mutations.joinGroupByCode(code, nickname)
+        requireSession()
+        check(result.groupId.isNotBlank())
+        return result.groupId
     }
 }
