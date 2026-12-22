@@ -1,0 +1,98 @@
+name: Siso Coffee - iOS device test
+
+# The first push of the workflow on this dedicated test branch starts one build.
+# Manual runs become available if the workflow is later present on the default branch.
+on:
+  push:
+    branches:
+      - test/ios-device-build
+    paths:
+      - '.github/workflows/ios-device-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: siso-ios-device-build
+  cancel-in-progress: true
+
+jobs:
+  ios-device:
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configure JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - name: Prepare the existing public Supabase client configuration
+        env:
+          CAFE_SUPABASE_URL: ${{ secrets.CAFE_SUPABASE_URL }}
+          CAFE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CAFE_SUPABASE_PUBLISHABLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$CAFE_SUPABASE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] || [[ ! "$CAFE_SUPABASE_PUBLISHABLE_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Set CAFE_SUPABASE_URL and CAFE_SUPABASE_PUBLISHABLE_KEY repository secrets. Do not use a service_role or secret key."
+            exit 1
+          fi
+          test -f frontend/iosApp/iosApp.xcodeproj/project.pbxproj
+          test -n "${ANDROID_HOME:-}"
+          umask 077
+          printf 'sdk.dir=%s\ncafe.supabase.url=%s\ncafe.supabase.publishableKey=%s\n' \
+            "$ANDROID_HOME" "$CAFE_SUPABASE_URL" "$CAFE_SUPABASE_PUBLISHABLE_KEY" > frontend/local.properties
+          chmod +x frontend/gradlew
+          java -version
+          xcodebuild -version
+
+      - name: Build unsigned app for a real iPhone or iPad
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -target iosApp \
+            -configuration Debug \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/siso-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package and validate the unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find "$RUNNER_TEMP/siso-build" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "::error::Xcode did not produce an iOS .app in the expected folder."
+            exit 1
+          fi
+          BINARY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")"
+          lipo -archs "$APP_PATH/$BINARY_NAME" | grep -qw arm64
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist"
+          mkdir -p "$RUNNER_TEMP/siso-ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/siso-ipa/Payload/$(basename "$APP_PATH")"
+          (cd "$RUNNER_TEMP/siso-ipa" && zip -qry "$RUNNER_TEMP/siso-coffee-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/siso-coffee-unsigned.ipa"
+
+      - name: Upload test IPA (available for one day)
+        uses: actions/upload-artifact@v7
+        with:
+          name: siso-coffee-ios-test
+          path: ${{ runner.temp }}/siso-coffee-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
