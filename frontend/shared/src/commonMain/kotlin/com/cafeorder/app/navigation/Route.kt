@@ -4,15 +4,19 @@ package com.cafeorder.app.navigation
 sealed interface Route {
     data object BranchSelect : Route
     data object Main : Route
+    data object MenuSearch : Route
     data object Auth : Route
     data object SignUp : Route
     data object Settings : Route
+    data object NotificationSettings : Route
+    data class MembershipGrade(val ownerId: String) : Route
     data object OrderHistory : Route
     data class OrderDetail(val ownerId: String, val orderId: String) : Route
     data object Cart : Route
     data object Checkout : Route
     data object Payment : Route
     data class GroupDetail(val ownerId: String, val groupId: String) : Route
+    data class GroupSettings(val ownerId: String, val groupId: String) : Route
     data class GroupCreate(val ownerId: String) : Route
     data class GroupJoin(val ownerId: String) : Route
 }

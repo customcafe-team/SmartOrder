@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
 
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
 @Composable
-fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit) {
+fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit, onOpenSearch: () -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshing by remember(state) { mutableStateOf(false) }
     val loading = refreshing || state.isLoadingMenus || state.isLoadingBranches || (state.cartBusy && !state.cartMutating)
@@ -88,7 +88,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 private var collapsing = true
 
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (state.menuQuery.isNotBlank() || source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
+                    if (source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
                     val previous = state.menuBannerCollapseFraction * bannerHeightPx
                     val next = (previous - available.y).coerceIn(0f, bannerHeightPx)
                     state.menuBannerCollapseFraction = next / bannerHeightPx
@@ -99,7 +99,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 // Only expand with downward drag left over at the top of the menu list.
                 // Further downward movement remains available to pull-to-refresh.
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (state.menuQuery.isNotBlank() || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
                     val previous = state.menuBannerCollapseFraction * bannerHeightPx
                     val next = (previous - available.y).coerceIn(0f, bannerHeightPx)
                     state.menuBannerCollapseFraction = next / bannerHeightPx
@@ -109,7 +109,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
                     val fraction = state.menuBannerCollapseFraction
-                    if (state.menuQuery.isBlank() && fraction > 0f && fraction < 1f) {
+                    if (fraction > 0f && fraction < 1f) {
                         animate(initialValue = fraction,
                             targetValue = if (collapsing) 1f else 0f,
                             animationSpec = tween(160)) { value, _ -> state.menuBannerCollapseFraction = value }
@@ -131,12 +131,12 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                     Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MenuSearchLine(state.menuQuery, onQueryChange = { state.menuQuery = it },
-                        modifier = Modifier.weight(1f))
+                    BranchDropdown(state, onChangeBranch, Modifier.weight(1f))
+                    SearchIconButton(onOpenSearch)
                     CartIconButton(state.cartCount, onOpenCart)
                 }
 
-                if (state.menuQuery.isBlank() && visibleBannerHeight > 0.dp) {
+                if (visibleBannerHeight > 0.dp) {
                     Box(Modifier.fillMaxWidth().height(visibleBannerHeight).clipToBounds()) {
                         // Measure the banner at full size and reveal it from the bottom,
                         // rather than squashing the image while its visible height changes.
@@ -146,7 +146,6 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                     }
                 }
 
-                BranchDropdown(state, onChangeBranch)
                 if (state.isLoadingBranches) {
                     Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
                 } else if (state.branchLoadError != null) {
@@ -208,11 +207,69 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
     }
 }
 
-/** 검색 기능은 그대로 유지하고, 박스 대신 밑줄과 돋보기만 표시. */
+/** Branch-scoped, all-category search lives on its own navigation route. */
+@Composable
+fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit, onLoginRequired: () -> Unit) {
+    val query = state.menuQuery
+    var detailId by remember { mutableStateOf<String?>(null) }
+    val detail = state.menus.firstOrNull { it.id == detailId }
+    val scope = rememberCoroutineScope()
+    if (detail != null) {
+        MenuDetailScreen(
+            menu = detail, isFavorite = state.isMenuFavorite(detail.id),
+            onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(detail.id) else onLoginRequired() },
+            onBack = { detailId = null }, orderingEnabled = state.canAddMenu(detail) &&
+                (detail.storeId == null || detail.storeId == state.selectedBranch?.id),
+            availableQuantity = state.remainingStock(detail),
+            onConfirm = { options, quantity ->
+                val added = (detail.storeId == null || detail.storeId == state.selectedBranch?.id) &&
+                    state.addConfiguredToCartSynced(detail, options, quantity)
+                if (added) detailId = null
+                added
+            },
+        )
+        return
+    }
+    Column(Modifier.fillMaxSize().background(Paper)) {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp).semantics { contentDescription = "뒤로 가기" }) {
+                Text("‹", fontSize = 28.sp, color = Espresso)
+            }
+            MenuSearchLine(query, { state.menuQuery = it }, Modifier.weight(1f))
+            CartIconButton(state.cartCount, onOpenCart)
+        }
+        state.selectedBranch?.let { branch ->
+            Text(branch.name, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium, color = Muted)
+        }
+        when {
+            state.isLoadingMenus -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.menuLoadError != null -> Column(Modifier.padding(20.dp)) {
+                Text(state.menuLoadError.orEmpty(), color = Muted)
+                TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+            }
+            query.isNotBlank() -> {
+                val results = state.searchMenus(query)
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                    if (results.isEmpty()) item { Text("검색 결과가 없어요.", Modifier.padding(vertical = 20.dp), color = Muted) }
+                    items(results, key = { it.id }) { menu ->
+                        CustomerMenuRow(menu, state.isMenuFavorite(menu.id), state.isMenuInCart(menu.id), state.canAddMenu(menu),
+                            onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
+                            onAction = { detailId = menu.id }, onOpenDetails = { detailId = menu.id })
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+/** 검색 기능은 별도 페이지에서만 표시. */
 @Composable
 private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
@@ -253,8 +310,8 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
 
 /** 매장명 옆 화살표로 검색 가능한 전체 매장 목록을 연다. */
 @Composable
-private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp)) {
+private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.CenterStart) {
         TextButton(
             onClick = onChangeBranch,
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
@@ -262,9 +319,23 @@ private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit) {
                 .heightIn(min = 36.dp)
                 .semantics { contentDescription = "주문 지점 변경" },
         ) {
-            Text(state.selectedBranch?.name ?: "매장 선택", style = MaterialTheme.typography.titleMedium, color = Espresso)
+            Text(state.selectedBranch?.name ?: if (state.isLoadingBranches) "매장 확인 중" else "매장 선택",
+                modifier = Modifier.weight(1f, fill = false), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium, color = Espresso)
             Spacer(Modifier.width(8.dp))
             Text("▼", fontSize = 10.sp, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun SearchIconButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "메뉴 검색" }) {
+        Canvas(Modifier.size(24.dp)) {
+            val u = size.width / 24f
+            drawCircle(Espresso, radius = 5f*u, center = Offset(10*u, 10*u), style = Stroke(1.65f*u))
+            drawLine(Espresso, Offset(14*u, 14*u), Offset(21*u, 21*u), 1.65f*u, StrokeCap.Round)
         }
     }
 }

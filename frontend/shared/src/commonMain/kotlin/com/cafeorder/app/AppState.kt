@@ -48,6 +48,19 @@ class AppState(
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
     // ---- 화면 상태 ----
+    var pinnedGroupIds by mutableStateOf(repository.loadPinnedGroupIds())
+        private set
+
+    fun togglePinnedGroup(groupId: String): Boolean {
+        if (!canUseMemberFeatures || groupId.isBlank()) return false
+        val next = if (groupId in pinnedGroupIds) pinnedGroupIds - groupId else pinnedGroupIds + groupId
+        return runCatching {
+            repository.savePinnedGroupIds(next)
+            pinnedGroupIds = next
+            true
+        }.getOrDefault(false)
+    }
+
     var currentTab by mutableStateOf(MainTab.MENU)
     var menuQuery by mutableStateOf("")
     // Preserve a collapsed banner when returning from menu details or cart.
@@ -79,8 +92,9 @@ class AppState(
             val restored = fetched.firstOrNull { it.id == previousId } ?: repository.loadSavedBranch(fetched)
             if (previousId == null && restored != null) manuallySelectedBranch = true
             branchSelection = restored ?: (if (currentLocation != null) {
-                nearbyBranches.firstOrNull { it.location != null }
-            } else null) ?: fetched.firstOrNull()
+                nearbyBranches.firstOrNull { it.isOpen && it.location != null }
+                    ?: nearbyBranches.firstOrNull { it.location != null }
+            } else null) ?: fetched.firstOrNull { it.isOpen } ?: fetched.firstOrNull()
             // Do not erase the saved selection on a failed or empty response.
             branchSelection?.let { repository.saveSelectedBranch(it) }
         } catch (e: CancellationException) {
@@ -147,10 +161,61 @@ class AppState(
         set(value) {
             manuallySelectedBranch = true
             saveBranch(value)
+            value?.let { branch ->
+                recentBranchIds = (listOf(branch.id) + recentBranchIds.filterNot { it == branch.id }).take(20)
+                repository.saveRecentBranchIds(recentBranchIds)
+            }
         }
     private fun saveBranch(value: Branch?) {
         branchSelection = value
         repository.saveSelectedBranch(value)
+    }
+
+    fun retainSelectedBranch() { if (branchSelection != null) manuallySelectedBranch = true }
+
+    var recentBranchIds by mutableStateOf(repository.loadRecentBranchIds())
+        private set
+    val recentBranches: List<Branch>
+        get() = recentBranchIds.mapNotNull { id -> branches.firstOrNull { it.id == id } }
+
+    var storeSearchHistory by mutableStateOf(repository.loadSearchHistory())
+        private set
+    fun rememberStoreSearch(query: String) {
+        val term = query.trim().take(100)
+        if (term.isBlank()) return
+        storeSearchHistory = (listOf(term) + storeSearchHistory.filterNot { it.equals(term, ignoreCase = true) }).take(10)
+        repository.saveSearchHistory(storeSearchHistory)
+    }
+    fun removeStoreSearch(query: String) {
+        storeSearchHistory = storeSearchHistory.filterNot { it == query }
+        repository.saveSearchHistory(storeSearchHistory)
+    }
+    fun clearStoreSearchHistory() {
+        storeSearchHistory = emptyList()
+        repository.saveSearchHistory(emptyList())
+    }
+    fun clearRecentBranches() {
+        recentBranchIds = emptyList()
+        repository.saveRecentBranchIds(emptyList())
+    }
+
+    var locationEnabled by mutableStateOf(repository.loadLocationEnabled())
+        private set
+    var locationRefreshRequest by mutableStateOf(0)
+        private set
+    fun updateLocationEnabled(value: Boolean) {
+        repository.saveLocationEnabled(value)
+        locationEnabled = value
+        if (!value) currentLocation = null
+    }
+    fun retryLocation() {
+        if (locationEnabled) locationRefreshRequest++
+    }
+    var unreadNotificationsOnly by mutableStateOf(repository.loadUnreadOnly())
+        private set
+    fun updateUnreadNotificationsOnly(value: Boolean) {
+        repository.saveUnreadOnly(value)
+        unreadNotificationsOnly = value
     }
 
     // 위치는 이번 앱 실행 중에만 사용하며 저장하거나 서버로 전송하지 않는다.
@@ -160,18 +225,23 @@ class AppState(
         get() = branchesByDistance(branches, currentLocation)
 
     fun applyCurrentLocation(location: GeoPoint) {
+        if (!locationEnabled || !location.latitude.isFinite() || !location.longitude.isFinite() ||
+            location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0) return
         currentLocation = location
         // 늦게 도착한 위치 결과가 사용자가 선택한 매장 또는 기존 장바구니를 바꾸지 않게 한다.
-        if (!manuallySelectedBranch && cart.isEmpty()) {
-            nearbyBranches.firstOrNull { it.location != null }?.let { saveBranch(it) }
+        if (!manuallySelectedBranch && cartReady && cart.isEmpty() && menuDetail == null && !isLoadingBranches) {
+            (nearbyBranches.firstOrNull { it.isOpen && it.location != null }
+                ?: nearbyBranches.firstOrNull { it.location != null })?.let {
+                saveBranch(it)
+                manuallySelectedBranch = true
+            }
         }
     }
 
     fun searchBranches(query: String, favoritesOnly: Boolean): List<Branch> =
         nearbyBranches.filter { branch ->
             (!favoritesOnly || isBranchFavorite(branch.id)) &&
-                (branch.name.contains(query.trim(), ignoreCase = true) ||
-                    branch.address.contains(query.trim(), ignoreCase = true))
+                branch.matchesStoreSearch(query)
         }
     var profile by mutableStateOf(repository.loadProfile())
     val cart = mutableStateListOf<ConfiguredCartItem>()
@@ -452,13 +522,22 @@ class AppState(
     val filteredMenus: List<MenuItem>
         get() = menus.filter {
             it.visibleInCatalog && (it.storeId == null || it.storeId == selectedBranch?.id) &&
-                it.categoryId == selectedCategoryId &&
-                it.name.contains(menuQuery.trim(), ignoreCase = true)
+                it.categoryId == selectedCategoryId
         }
+
+    fun searchMenus(query: String): List<MenuItem> {
+        val term = query.trim()
+        if (term.isEmpty()) return emptyList()
+        return menus.filter {
+            it.visibleInCatalog && (it.storeId == null || it.storeId == selectedBranch?.id) &&
+                it.name.contains(term, ignoreCase = true)
+        }
+    }
 
     // ---- 찜 목록 (실계정은 서버 데이터만 사용) ----
     var favoriteTab by mutableStateOf(FavoriteTab.MENU)
     private val favoriteMenuIds = mutableStateListOf<String>()
+    private val favoriteCatalogMenus = mutableStateListOf<MenuItem>()
     private val favoriteBranchIds = mutableStateListOf<String>()
 
     var favoritesReady by mutableStateOf(remoteFavorites == null)
@@ -478,19 +557,36 @@ class AppState(
         if (remoteOrders == null) cart.addAll(repository.loadCart(menus))
     }
 
-    val favoriteMenus: List<MenuItem> get() = menus.filter { isMenuFavorite(it.id) }
+    val favoriteMenus: List<MenuItem>
+        get() = (if (remoteFavorites != null) favoriteCatalogMenus.toList()
+            else menus.filter { it.favoriteCatalogKey in favoriteMenuIds }.distinctBy { it.favoriteCatalogKey })
+            .map { common ->
+                // Only use the selected branch's actual sellable/stock row for ordering.
+                menus.firstOrNull { it.favoriteCatalogKey == common.favoriteCatalogKey &&
+                    it.storeId == selectedBranch?.id } ?: common
+            }
+
+    fun favoriteMenuAtSelectedStore(menu: MenuItem): Boolean =
+        menus.any { it.id == menu.id && (it.storeId == selectedBranch?.id ||
+            (remoteFavorites == null && it.storeId == null)) }
+
     val favoriteBranches: List<Branch> get() = branches.filter { isBranchFavorite(it.id) }
 
-    fun isMenuFavorite(id: String) = id in favoriteMenuIds
+    private fun favoriteKeyForMenu(id: String): String? =
+        (menus.firstOrNull { it.id == id } ?: favoriteCatalogMenus.firstOrNull { it.id == id })?.favoriteCatalogKey
+
+    fun isMenuFavorite(id: String): Boolean = favoriteKeyForMenu(id)?.let { it in favoriteMenuIds } == true
     fun isBranchFavorite(id: String) = id in favoriteBranchIds
 
     fun toggleMenuFavorite(id: String) {
         if (!canUseMemberFeatures || !menuCatalogLoaded || isLoadingMenus) return
+        val catalogKey = favoriteKeyForMenu(id) ?: return
         if (remoteFavorites != null) {
-            if (menus.any { it.id == id }) changeRemoteFavorite(FavoriteTarget.MENU, id)
+            if (menus.any { it.id == id && it.catalogId == catalogKey } ||
+                favoriteCatalogMenus.any { it.id == id }) changeRemoteFavorite(FavoriteTarget.MENU, catalogKey)
             return
         }
-        if (!favoriteMenuIds.remove(id) && menus.any { it.id == id }) favoriteMenuIds.add(id)
+        if (!favoriteMenuIds.remove(catalogKey)) favoriteMenuIds.add(catalogKey)
         repository.saveFavoriteMenuIds(favoriteMenuIds)
     }
 
@@ -519,6 +615,8 @@ class AppState(
     private fun applyFavorites(snapshot: FavoriteSnapshot) {
         favoriteMenuIds.clear()
         favoriteMenuIds.addAll(snapshot.menuIds)
+        favoriteCatalogMenus.clear()
+        favoriteCatalogMenus.addAll(snapshot.catalogMenus)
         favoriteBranchIds.clear()
         favoriteBranchIds.addAll(snapshot.storeIds)
         favoritesReady = true
@@ -533,7 +631,7 @@ class AppState(
         favoriteJob = scope.launch {
             try {
                 if (target != null && id != null) {
-                    val selected = if (target == FavoriteTarget.MENU) isMenuFavorite(id) else isBranchFavorite(id)
+                    val selected = if (target == FavoriteTarget.MENU) id in favoriteMenuIds else isBranchFavorite(id)
                     remote.setFavorite(target, id, !selected)
                     val confirmed = remote.load()
                     check(confirmed.contains(target, id) == !selected)

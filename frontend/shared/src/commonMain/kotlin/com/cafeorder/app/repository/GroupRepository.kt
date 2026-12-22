@@ -4,6 +4,8 @@ import com.cafeorder.app.model.Group
 import com.cafeorder.app.model.GroupDirectory
 import com.cafeorder.app.model.GroupDirectoryItem
 import com.cafeorder.app.model.GroupDirectoryMember
+import com.cafeorder.app.model.GroupManagementAction
+import com.cafeorder.app.model.allowed
 import com.cafeorder.app.model.groupNameError
 import com.cafeorder.app.model.groupNicknameError
 import com.cafeorder.app.model.groupInviteCodeError
@@ -104,6 +106,19 @@ internal data class CreateGroupRpcResult(
     @SerialName("invite_code") val inviteCode: String,
     @SerialName("store_id") val storeId: String?,
     val status: String,
+)
+
+@Serializable
+private data class RenameGroupRpcResult(
+    @SerialName("group_id") val groupId: String,
+    val name: String,
+)
+
+@Serializable
+private data class DelegateGroupRpcResult(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("previous_leader_id") val previousLeaderId: String,
+    @SerialName("new_leader_id") val newLeaderId: String,
 )
 
 @Serializable
@@ -355,6 +370,7 @@ interface GroupDirectoryRepository {
     suspend fun loadDirectory(): GroupDirectory
     suspend fun create(name: String, nickname: String): String
     suspend fun join(code: String, nickname: String): String
+    suspend fun manage(groupId: String, action: GroupManagementAction)
 }
 
 class SupabaseGroupDirectoryRepository internal constructor(
@@ -448,6 +464,47 @@ class SupabaseGroupDirectoryRepository internal constructor(
         requireSession()
         check(result.groupId.isNotBlank())
         return result.groupId
+    }
+
+    override suspend fun manage(groupId: String, action: GroupManagementAction) {
+        requireCustomer()
+        val group = loadDirectory().forAccount(userId).firstOrNull { it.id == groupId }
+            ?: error("Group membership not found")
+        require(action.allowed(group, userId)) { "Group action not allowed" }
+        requireSession()
+        when (action) {
+            is GroupManagementAction.Rename -> {
+                val result = client.postgrest.rpc(
+                    function = "rename_order_group",
+                    parameters = buildJsonObject {
+                        put("p_group_id", groupId)
+                        put("p_leader_id", userId)
+                        put("p_new_name", action.value.trim())
+                    },
+                ).decodeAs<RenameGroupRpcResult>()
+                check(result.groupId == groupId && result.name == action.value.trim())
+            }
+            is GroupManagementAction.Delegate -> {
+                val result = client.postgrest.rpc(
+                    function = "delegate_group_leader",
+                    parameters = buildJsonObject {
+                        put("p_group_id", groupId)
+                        put("p_leader_id", userId)
+                        put("p_next_leader_id", action.memberId)
+                    },
+                ).decodeAs<DelegateGroupRpcResult>()
+                check(result.groupId == groupId && result.previousLeaderId == userId &&
+                    result.newLeaderId == action.memberId)
+            }
+            is GroupManagementAction.Nickname -> mutations.updateNickname(groupId, action.value)
+            is GroupManagementAction.OrderPermission ->
+                mutations.setMemberOrderPermission(groupId, action.memberId, action.allowed)
+            GroupManagementAction.LeaveMember -> mutations.leaveAsMember(groupId)
+            is GroupManagementAction.DelegateAndLeave ->
+                mutations.leaveAsLeader(groupId, "DELEGATE", action.memberId)
+            GroupManagementAction.Disband -> mutations.leaveAsLeader(groupId, "DISBAND")
+        }
+        requireSession()
     }
 
     override suspend fun join(code: String, nickname: String): String {

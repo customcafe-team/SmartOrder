@@ -43,6 +43,7 @@ fun GroupMembershipFormScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(if (creating) "그룹 이름" else "초대 코드") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 enabled = !controller.writing,
                 isError = attempted && firstError != null,
                 supportingText = { if (attempted && firstError != null) Text(firstError) },
@@ -53,6 +54,7 @@ fun GroupMembershipFormScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("그룹 내 닉네임") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 enabled = !controller.writing,
                 isError = attempted && nicknameError != null,
                 supportingText = { Text(if (attempted && nicknameError != null) nicknameError else "2~20자") },
@@ -74,7 +76,7 @@ fun GroupMembershipFormScreen(
             },
             enabled = !controller.writing && !controller.refreshing && controller.writeError == null,
             modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(14.dp),
         ) {
             Text(if (controller.writing) "처리 중…" else if (creating) "그룹 만들기" else "참여하기")
         }

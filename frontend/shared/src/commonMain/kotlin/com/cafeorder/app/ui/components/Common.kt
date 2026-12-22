@@ -79,7 +79,11 @@ fun Int.toWon(): String {
 }
 
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
+fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) =
+    ScreenHeader(title, onBack, trailing = {})
+
+@Composable
+fun ScreenHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -98,6 +102,7 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
                 .weight(1f)
                 .padding(horizontal = 4.dp),
         )
+        trailing()
     }
     HorizontalDivider(color = Hairline)
 }

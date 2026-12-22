@@ -48,6 +48,9 @@ data class MenuItem(
         saleStatus == MenuSaleStatus.AVAILABLE && (stockQuantity == null || quantity <= stockQuantity)
 }
 
+/** Only catalog identity spans stores; names and branch menu IDs do not. */
+internal val MenuItem.favoriteCatalogKey: String get() = catalogId?.takeIf { it.isNotBlank() } ?: id
+
 data class CartItem(val menu: MenuItem, val quantity: Int = 1)
 
 /** 그룹 내 역할 */

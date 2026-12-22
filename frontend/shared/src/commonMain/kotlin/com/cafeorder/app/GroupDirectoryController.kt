@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cafeorder.app.model.GroupDirectory
+import com.cafeorder.app.model.GroupManagementAction
+import com.cafeorder.app.model.confirmed
 import com.cafeorder.app.repository.GroupDirectoryRepository
 import kotlinx.coroutines.CancellationException
 
@@ -54,6 +56,34 @@ class GroupDirectoryController(
 
     suspend fun join(code: String, nickname: String): String? =
         mutate { repository.join(code, nickname) }
+
+    suspend fun manage(groupId: String, action: GroupManagementAction): Boolean {
+        if (writing || refreshing) return false
+        writing = true
+        writeError = null
+        try {
+            try {
+                repository.manage(groupId, action)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                fetch()
+                writeError = "변경 결과를 확인하지 못했어요. 새로고침한 후 다시 확인해 주세요."
+                return false
+            }
+            fetch()
+            val snapshot = directory
+            if (snapshot == null || !action.confirmed(
+                snapshot.forAccount(ownerId).firstOrNull { it.id == groupId }, ownerId,
+            )) {
+                writeError = "변경된 정보를 확인하지 못했어요. 그룹 목록을 다시 확인해 주세요."
+                return false
+            }
+            return true
+        } finally {
+            writing = false
+        }
+    }
 
     private suspend fun mutate(action: suspend () -> String): String? {
         if (writing || refreshing) return null

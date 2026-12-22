@@ -4,6 +4,9 @@ import com.cafeorder.app.data.MenuRepository
 import com.cafeorder.app.data.SupabaseStoreRepository
 import com.cafeorder.app.model.Branch
 import com.cafeorder.app.model.MenuItem
+import com.cafeorder.app.model.MembershipProgress
+import com.cafeorder.app.model.checked
+import io.github.jan.supabase.postgrest.postgrest
 import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.data.remote.createCafeSupabaseClient
 import io.github.jan.supabase.SupabaseClient
@@ -59,6 +62,19 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
         }.decodeList<AccountProfile>().singleOrNull()
     }
 
+    /** Read-only, authenticated membership progress. Actual eligible purchases are computed by DB. */
+    internal suspend fun loadOwnMembershipProgress(userId: String): MembershipProgress {
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        check(loadOwnProfile(userId)?.isActiveCustomer == true)
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        val progress = client.postgrest.rpc(
+            function = "get_my_membership_progress",
+            parameters = buildJsonObject {},
+        ).decodeAs<MembershipProgress>()
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        return progress.checked(userId)
+    }
+
     suspend fun loadMenus(): List<MenuItem> = MenuRepository(client).fetchMenus()
 
     suspend fun loadStores(): List<Branch> = SupabaseStoreRepository(client).fetchStores()
@@ -74,6 +90,9 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
 
     fun groupsFor(userId: String): GroupDirectoryRepository =
         SupabaseGroupDirectoryRepository(client, userId, ::loadOwnProfile)
+
+    fun groupRoomFor(userId: String): GroupRoomRepository =
+        GroupRoomRepository(client, userId, ::loadOwnProfile)
 
     fun staffFor(profile: AccountProfile): StaffRepository =
         StaffRepository(client, profile, ::loadOwnProfile)

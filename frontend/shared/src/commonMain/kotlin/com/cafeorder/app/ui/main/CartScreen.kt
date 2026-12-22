@@ -154,7 +154,7 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
 
 /** The photo and menu information share one compact row; options are listed beneath. */
 @Composable
-private fun CartMenuRow(
+internal fun CartMenuRow(
     item: ConfiguredCartItem,
     storeLabel: String?,
     removeEligible: Boolean,

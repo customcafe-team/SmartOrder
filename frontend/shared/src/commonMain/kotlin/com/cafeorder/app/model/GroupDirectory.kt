@@ -35,3 +35,16 @@ internal fun groupInviteCodeError(value: String): String? = when {
     value.trim().any { it.isWhitespace() || it.isISOControl() } -> "초대 코드에 공백을 사용할 수 없어요."
     else -> null
 }
+
+/** Roles and permissions come from the refreshed group membership, not local switches. */
+internal data class GroupMemberSections(
+    val leaders: List<GroupDirectoryMember>,
+    val orderAuthorized: List<GroupDirectoryMember>,
+    val regular: List<GroupDirectoryMember>,
+)
+
+internal fun GroupDirectoryItem.memberSections(): GroupMemberSections {
+    val (leaders, teammates) = members.partition { it.userId == leaderId }
+    val (authorized, regular) = teammates.partition { it.canStartOrder }
+    return GroupMemberSections(leaders, authorized, regular)
+}
