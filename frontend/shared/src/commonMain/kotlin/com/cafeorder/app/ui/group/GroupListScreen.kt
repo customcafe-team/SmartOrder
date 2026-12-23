@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageLoadingRing
+import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -50,7 +52,7 @@ fun GroupListScreen(
     val actionsEnabled = !controller.writing && !controller.refreshing
     LaunchedEffect(actionsEnabled) { if (!actionsEnabled) actionsExpanded = false }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp).heightIn(min = 56.dp),
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("그룹", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
@@ -60,20 +62,20 @@ fun GroupListScreen(
                     actionsExpanded = !actionsExpanded
                 }
                 // The original expanding pill actions, now attached to the top-right plus.
-                DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false },
+                CafeDropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false },
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    tonalElevation = 0.dp, shadowElevation = 0.dp) {
+                    shadowElevation = 0.dp) {
                     Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Button(onClick = { actionsExpanded = false; onCreate() },
                             shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Espresso, contentColor = Paper),
+                            colors = ButtonDefaults.buttonColors(containerColor = Walnut, contentColor = Paper),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)) {
                             Text("새 그룹 생성", style = MaterialTheme.typography.labelLarge)
                         }
                         Button(onClick = { actionsExpanded = false; onJoin() },
                             shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Espresso, contentColor = Paper),
+                            colors = ButtonDefaults.buttonColors(containerColor = Walnut, contentColor = Paper),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)) {
                             Text("그룹 참여", style = MaterialTheme.typography.labelLarge)
                         }
@@ -90,8 +92,9 @@ fun GroupListScreen(
                         GroupReadError(controller.readError.orEmpty()) { scope.launch { controller.refresh() } }
                     }
                     groups == null -> item {
-                        if (controller.refreshing) CircularProgressIndicator(Modifier.size(24.dp))
-                        else Text("그룹 정보를 확인 중이에요.", color = Muted)
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            PageLoadingRing()
+                        }
                     }
                     groups.isEmpty() -> item { Text("가입한 그룹이 없어요.", color = Muted) }
                     else -> items(groups, key = { it.id }) { group ->
@@ -106,7 +109,7 @@ fun GroupListScreen(
                                     if (count > 0) {
                                         Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-4).dp)
                                             .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                            .background(MaterialTheme.colorScheme.error, CircleShape)
+                                            .background(Walnut, CircleShape)
                                             .padding(horizontal = 4.dp, vertical = 1.dp)
                                             .semantics { contentDescription = "읽지 않은 주문 활동 ${count}개" },
                                             contentAlignment = Alignment.Center) {

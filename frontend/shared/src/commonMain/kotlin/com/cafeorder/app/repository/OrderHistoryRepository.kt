@@ -3,6 +3,14 @@ package com.cafeorder.app.repository
 import com.cafeorder.app.data.MenuRepository
 import com.cafeorder.app.data.SupabaseStoreRepository
 import com.cafeorder.app.model.HistoryOrder
+import com.cafeorder.app.model.GroupHistoryOrderRow
+import com.cafeorder.app.model.GroupHistoryStatus
+import com.cafeorder.app.model.GroupOrderHistoryPage
+import com.cafeorder.app.model.RecentOrderStoreIds
+import com.cafeorder.app.model.RECENT_ORDER_STORE_LIMIT
+import com.cafeorder.app.model.checked
+import com.cafeorder.app.model.newestHistoryOrders
+import com.cafeorder.app.model.toHistoryOrder
 import com.cafeorder.app.model.HistoryOrderLine
 import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.TrackedOrder
@@ -23,12 +31,16 @@ import com.cafeorder.app.model.historyTimeLabel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Serializable
 private data class HistoryOrderRow(
@@ -69,7 +81,7 @@ private data class HistoryLineRow(
     @SerialName("selected_options") val selectedOptions: JsonElement? = null,
 )
 
-/** Read-only personal order history. RLS remains the server authorization boundary. */
+/** Read-only history. Personal RLS and the authenticated historical group RPC remain the authorization boundaries. */
 class OrderHistoryRepository internal constructor(
     private val client: SupabaseClient,
     private val userId: String,
@@ -152,7 +164,52 @@ class OrderHistoryRepository internal constructor(
         })
     }
 
+    /** Account-wide recent paid, confirmed order stores (personal and group). */
+    suspend fun loadRecentOrderStoreIds(): List<String> {
+        requireCustomer()
+        val result = client.postgrest.rpc(
+            function = "get_my_recent_order_store_ids",
+            parameters = buildJsonObject { put("p_limit", RECENT_ORDER_STORE_LIMIT) },
+        ).decodeAs<RecentOrderStoreIds>()
+        requireCustomer()
+        return result.checked(userId)
+    }
+
     suspend fun load(): OrderHistory.Ready {
+        requireCustomer()
+        val personal = loadPersonalOrders()
+        var groupStatus = GroupHistoryStatus.AVAILABLE
+        val groups = try {
+            val rows = readPages<GroupHistoryOrderRow>({ it.orderId }) { page ->
+                val result = client.postgrest.rpc(
+                    function = "get_my_group_order_history",
+                    parameters = buildJsonObject {
+                        put("p_offset", page.first)
+                        put("p_limit", 100)
+                    },
+                ).decodeAs<GroupOrderHistoryPage>()
+                val checked = result.checked(userId, 100)
+                if (result.hasUnavailableHistory) groupStatus = GroupHistoryStatus.PARTIAL
+                checked
+            }
+            val personalIds = personal.map { it.id }.toSet()
+            check(rows.none { it.orderId in personalIds })
+            rows.map { it.toHistoryOrder() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PostgrestRestException) {
+            groupStatus = if (e.code == "PGRST202" || e.code == "42883")
+                GroupHistoryStatus.NOT_CONNECTED else GroupHistoryStatus.ERROR
+            emptyList()
+        } catch (_: Exception) {
+            groupStatus = GroupHistoryStatus.ERROR
+            emptyList()
+        }
+        requireCustomer()
+        return OrderHistory.Ready(userId, newestHistoryOrders(personal + groups), groupStatus)
+    }
+
+    private suspend fun loadPersonalOrders(): List<HistoryOrder> {
         requireCustomer()
         val rows = readPages<HistoryOrderRow>({ it.id }) { page ->
             client.from("orders").select(columns = Columns.list(
@@ -169,7 +226,7 @@ class OrderHistoryRepository internal constructor(
             }.decodeList<HistoryOrderRow>()
         }
         check(rows.all { it.userId == userId && it.orderType == "PERSONAL" })
-        if (rows.isEmpty()) return OrderHistory.Ready(userId, emptyList())
+        if (rows.isEmpty()) return emptyList()
 
         // Fetch only lines belonging to this account's verified personal orders.
         val lines = rows.map { it.id }.chunked(50).flatMap { ids ->
@@ -206,11 +263,12 @@ class OrderHistoryRepository internal constructor(
         }
         requireCustomer()
 
-        return OrderHistory.Ready(userId, rows.map { row ->
+        return rows.map { row ->
             HistoryOrder(
                 id = row.id,
                 orderType = row.orderType,
                 orderedAtLabel = historyTimeLabel(row.createdAt),
+                createdAt = row.createdAt,
                 storeName = stores[row.storeId] ?: "매장 정보 확인 필요",
                 pickupMode = row.pickupMode,
                 paymentMode = row.paymentMode,
@@ -229,6 +287,6 @@ class OrderHistoryRepository internal constructor(
                     )
                 },
             )
-        })
+        }
     }
 }

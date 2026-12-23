@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,9 @@ import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.GroupRoomController
 import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageLoadingRing
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -153,89 +157,103 @@ fun GroupDetailScreen(
         val roomHeight = maxHeight
         val panelHeight = roomHeight * .74f
         Column(Modifier.fillMaxSize()) {
-            GroupTopBar(group?.name ?: "그룹",
-                onBack = if (room.writing || panelOpen) null else ({ if (startPage) startPage = false else onBack() })) {
-                if (group != null && !room.writing && !panelOpen)
-                    GroupIconButton(GroupGlyph.MENU, "그룹 설정", onClick = onSettings)
-            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-            RefreshableContent(room.refreshing || controller.refreshing,
-                { scope.launch { controller.refresh(); room.refresh() } },
-                Modifier.fillMaxSize()) {
-                when {
-                    controller.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
-                        GroupReadError(controller.readError.orEmpty()) { scope.launch { controller.refresh(); room.refresh() } }
+                Column(Modifier.fillMaxSize()) {
+                    GroupTopBar(group?.name ?: "그룹",
+                        onBack = if (room.writing || panelOpen) null else ({ if (startPage) startPage = false else onBack() })) {
+                        if (group != null && !room.writing && !panelOpen)
+                            GroupIconButton(GroupGlyph.MENU, "그룹 설정", onClick = onSettings)
                     }
-                    group == null -> Box(Modifier.fillMaxSize().padding(20.dp)) {
-                        if (controller.refreshing) CircularProgressIndicator(Modifier.size(24.dp))
-                        else Text("그룹을 찾을 수 없어요.", color = Muted)
-                    }
-                    room.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
-                        if (!startPage) GroupReadError(room.readError.orEmpty()) { scope.launch { room.refresh() } }
-                    }
-                    snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                    }
-                    events.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(28.dp), contentAlignment = Alignment.Center) {
-                        Text(if (session == null) "그룹 주문을 시작하면 여기에 주문 소식이 표시돼요."
-                            else "주문 소식을 기다리고 있어요.",
-                            color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    }
-                    else -> LazyColumn(
-                        state = listState, modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 16.dp, end = 16.dp, top = widgetTopPadding + 16.dp, bottom = if (showStart && !startPage) 76.dp else 16.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        itemsIndexed(events, key = { _, event -> event.id }) { index, event ->
-                            val date = historyTimeLabel(event.createdAt).substringBefore(' ')
-                            val previous = events.getOrNull(index - 1)?.let { historyTimeLabel(it.createdAt).substringBefore(' ') }
-                            if (date != previous) {
-                                Text(date, color = Muted, style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
-                                    textAlign = TextAlign.Center)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        RefreshableContent(room.refreshing || controller.refreshing,
+                            { scope.launch { controller.refresh(); room.refresh() } },
+                            Modifier.fillMaxSize(), showAutomaticLoading = group == null || snapshot == null) {
+                            when {
+                                controller.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
+                                    GroupReadError(controller.readError.orEmpty()) { scope.launch { controller.refresh(); room.refresh() } }
+                                }
+                                group == null -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                                    if (controller.refreshing) PageLoadingRing()
+                                    else Text("그룹을 찾을 수 없어요.", color = Muted)
+                                }
+                                room.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
+                                    if (!startPage) GroupReadError(room.readError.orEmpty()) { scope.launch { room.refresh() } }
+                                }
+                                snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    PageLoadingRing()
+                                }
+                                events.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(28.dp), contentAlignment = Alignment.Center) {
+                                    Text(if (session == null) "그룹 주문을 시작하면 여기에 주문 소식이 표시돼요."
+                                        else "주문 소식을 기다리고 있어요.",
+                                        color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                                }
+                                else -> LazyColumn(
+                                    state = listState, modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp, end = 16.dp, top = widgetTopPadding + 16.dp, bottom = if (showStart && !startPage) 76.dp else 16.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    itemsIndexed(events, key = { _, event -> event.id }) { index, event ->
+                                        val date = historyTimeLabel(event.createdAt).substringBefore(' ')
+                                        val previous = events.getOrNull(index - 1)?.let { historyTimeLabel(it.createdAt).substringBefore(' ') }
+                                        if (date != previous) {
+                                            Text(date, color = Muted, style = MaterialTheme.typography.labelMedium,
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                                                textAlign = TextAlign.Center)
+                                        }
+                                        GroupEventBubble(event, room.ownerId)
+                                    }
+                                }
                             }
-                            GroupEventBubble(event, room.ownerId)
+                        }
+                        if (showWidget && session != null) {
+                            GroupSessionBanner(
+                                session, seconds,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .onSizeChanged { widgetHeightPx = it.height },
+                            )
+                        }
+                        if (showStart && group != null && !startPage) {
+                            Button(onClick = { startPage = true }, enabled = !room.writing,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                                    .widthIn(min = 156.dp).heightIn(min = 40.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(50)) { Text("주문 시작") }
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !startPage && events.isNotEmpty() && listState.canScrollForward,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                            enter = fadeIn(), exit = fadeOut(),
+                        ) {
+                            SmallFloatingActionButton(
+                                onClick = { scope.launch {
+                                    if (events.isNotEmpty()) {
+                                        listState.animateScrollToItem(events.lastIndex)
+                                        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+                                        val remaining = last?.let {
+                                            (it.offset + it.size - listState.layoutInfo.viewportEndOffset).coerceAtLeast(0)
+                                        } ?: 0
+                                        if (remaining > 0) listState.animateScrollBy(remaining.toFloat())
+                                    }
+                                } },
+                                shape = CircleShape,
+                                containerColor = Paper, contentColor = Walnut,
+                                modifier = Modifier.semantics { contentDescription = "최신 채팅으로 이동" },
+                            ) { GroupIcon(GroupGlyph.DOWN) }
                         }
                     }
                 }
-            }
-                if (showWidget && session != null) {
-                    GroupSessionBanner(
-                        session, seconds,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .onSizeChanged { widgetHeightPx = it.height },
-                    )
-                }
-                if (showStart && group != null && !startPage) {
-                    Button(onClick = { startPage = true }, enabled = !room.writing,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                            .widthIn(min = 156.dp).heightIn(min = 40.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(50)) { Text("주문 시작") }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = events.isNotEmpty() && listState.canScrollForward,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                    enter = fadeIn(), exit = fadeOut(),
-                ) {
-                    SmallFloatingActionButton(
-                        onClick = { scope.launch {
-                            if (events.isNotEmpty()) {
-                                listState.animateScrollToItem(events.lastIndex)
-                                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
-                                val remaining = last?.let {
-                                    (it.offset + it.size - listState.layoutInfo.viewportEndOffset).coerceAtLeast(0)
-                                } ?: 0
-                                if (remaining > 0) listState.animateScrollBy(remaining.toFloat())
-                            }
-                        } },
-                        shape = CircleShape,
-                        containerColor = Paper, contentColor = Espresso,
-                        modifier = Modifier.semantics { contentDescription = "최신 채팅으로 이동" },
-                    ) { GroupIcon(GroupGlyph.DOWN) }
+                if (showStart && startPage) {
+                    // Dim only the room, not the editable start panel or bottom navigation.
+                    // The scrim intercepts room taps while the start form is open.
+                    Box(Modifier.matchParentSize()
+                        .background(Espresso.copy(alpha = .24f))
+                        .clickable {
+                            if (!room.writing) startPage = false
+                        }
+                        .semantics { contentDescription = "주문 설정 닫기" })
                 }
             }
             if (!startPage && !panelOpen) room.writeError?.let {
@@ -280,6 +298,7 @@ fun GroupDetailScreen(
                         onRetry = { scope.launch { room.refresh(); controller.refresh() } },
                         onStart = { draft -> scope.launch {
                             if (room.start(group, draft)) {
+                                catalogState.showFeedback("그룹 주문이 시작되었습니다.")
                                 startPage = false
                                 controller.refresh()
                             }
@@ -292,9 +311,12 @@ fun GroupDetailScreen(
                     isLeader = group.leaderId == room.ownerId,
                     enabled = !busy && room.writeError == null,
                     onAccept = { scope.launch {
-                        if (room.respond(session.id, true)) room.openSelection(session.id)
+                        if (room.respond(session.id, true)) {
+                            catalogState.showFeedback("그룹 주문에 참여했습니다.")
+                            room.openSelection(session.id)
+                        }
                     } },
-                    onDecline = { scope.launch { room.respond(session.id, false) } },
+                    onDecline = { scope.launch { if (room.respond(session.id, false)) catalogState.showFeedback("주문 참여를 거절했습니다.") } },
                     onSelect = { room.openSelection(session.id) },
                     onCheckout = { room.openCheckout(session.id) },
                     onCancel = { cancelDialog = true },
@@ -303,19 +325,18 @@ fun GroupDetailScreen(
         }
     }
     if (cancelDialog && session != null) {
-        AlertDialog(onDismissRequest = { cancelDialog = false },
-            shape = RoundedCornerShape(22.dp),
+        CafeAlertDialog(onDismissRequest = { cancelDialog = false },
             title = { Text("이번 주문을 종료할까요?") },
             text = { Text("그룹은 그대로 유지하고 진행 중인 주문 회차를 취소해요.") },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                CafeDialogButton(destructive = true, enabled = !busy, onClick = {
                     cancelDialog = false
                     scope.launch {
-                        if (room.cancel(session.id)) controller.refresh()
+                        if (room.cancel(session.id)) { catalogState.showFeedback("그룹 주문이 종료되었습니다."); controller.refresh() }
                     }
-                }) { Text("종료하기", color = MaterialTheme.colorScheme.error) }
+                }) { Text("종료하기") }
             },
-            dismissButton = { TextButton(onClick = { cancelDialog = false }) { Text("계속하기") } })
+            dismissButton = { CafeDialogButton(primary = false, onClick = { cancelDialog = false }) { Text("계속하기") } })
     }
 }
 

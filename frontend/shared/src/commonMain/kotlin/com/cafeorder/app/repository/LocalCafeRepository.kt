@@ -49,8 +49,6 @@ class LocalCafeRepository(
 
     fun loadSearchHistory(): List<String> = loadRecentValues("store_search_history", 10)
     fun saveSearchHistory(values: List<String>) = saveRecentValues("store_search_history", values, 10)
-    fun loadRecentBranchIds(): List<String> = loadRecentValues("recent_selected_branches", 20)
-    fun saveRecentBranchIds(values: List<String>) = saveRecentValues("recent_selected_branches", values, 20)
 
     private fun loadRecentValues(key: String, limit: Int): List<String> = runCatching {
         Json.decodeFromString<List<String>>(storage?.read(key).orEmpty())
@@ -63,6 +61,10 @@ class LocalCafeRepository(
 
     fun loadLocationEnabled(): Boolean = storage?.read("nearby_location_enabled") != "false"
     fun saveLocationEnabled(value: Boolean) { storage?.write("nearby_location_enabled", value.toString()) }
+
+    // Per-account preference on this device. Default off until push is integrated.
+    fun loadPushNotificationsEnabled(): Boolean = storage?.read("push_notifications_enabled") == "true"
+    fun savePushNotificationsEnabled(value: Boolean) { storage?.write("push_notifications_enabled", value.toString()) }
 
     fun loadUnreadOnly(): Boolean = storage?.read("notification_unread_only") == "true"
     fun saveUnreadOnly(value: Boolean) { storage?.write("notification_unread_only", value.toString()) }

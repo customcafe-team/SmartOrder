@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.shared.generated.resources.Res
@@ -14,8 +13,15 @@ import org.jetbrains.compose.resources.painterResource
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
@@ -50,6 +56,7 @@ import com.cafeorder.app.ui.main.CheckoutScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.OrderHistory
+import com.cafeorder.app.model.OrderHistoryFilter
 import com.cafeorder.app.model.TrackedOrders
 import com.cafeorder.app.model.NotificationKind
 import com.cafeorder.app.model.kind
@@ -58,9 +65,15 @@ import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.menu.MenuSearchScreen
+import com.cafeorder.app.ui.menu.MenuDetailWindowState
+import com.cafeorder.app.ui.menu.LocalMenuDetailWindow
+import com.cafeorder.app.ui.menu.LocalMenuDetailHost
+import com.cafeorder.app.ui.menu.LocalMenuDetailTopInset
 import com.cafeorder.app.ui.main.CustomerBottomBar
 import com.cafeorder.app.ui.theme.AppTheme
+import com.cafeorder.app.ui.theme.SplashPaper
 import com.cafeorder.app.ui.components.PageMotion
+import com.cafeorder.app.ui.components.CafeInteractionHost
 import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.staff.StaffDashboard
 import com.cafeorder.app.ui.staff.AccountVerificationScreen
@@ -82,7 +95,7 @@ fun App() {
             showSplash = false
         }
         if (showSplash) {
-            Surface(Modifier.fillMaxSize(), color = Color(0xFFFDF9F5)) {
+            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Image(
                         painter = painterResource(Res.drawable.siso_splash_logo),
@@ -137,7 +150,8 @@ fun App() {
         val customerReady = userId == null || (profile?.id == userId && profile?.isActiveCustomer == true && !profileLoading)
         val notificationController = remember(userId, customerReady, auth) {
             if (userId != null && customerReady && auth != null)
-                NotificationController(auth.notificationsFor(userId), userId)
+                NotificationController(auth.notificationsFor(userId), userId,
+                    onReadAllConfirmed = { state.showFeedback("모든 알림을 읽음 처리했습니다.") })
             else null
         }
         val groupDirectory = remember(userId, customerReady, auth) {
@@ -160,8 +174,9 @@ fun App() {
                 }
             }
         }
-        LaunchedEffect(state, state.currentTab, customerReady) {
-            if (customerReady && userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE)) {
+        LaunchedEffect(state, state.currentTab, state.tabSelectionVersion, customerReady) {
+            if (customerReady && userId != null && (!state.favoritesReady || state.currentTab == MainTab.STORE ||
+                    (state.currentTab == MainTab.MENU && state.tabSelectionVersion > 0))) {
                 state.refreshFavorites()
             }
         }
@@ -172,7 +187,7 @@ fun App() {
         }
         val backStack = remember { mutableStateListOf<Route>(Route.Main) }
         var pageDirection by remember { mutableStateOf(PageMotionDirection.FORWARD) }
-        LaunchedEffect(notificationController, backStack.last(), state.currentTab) {
+        LaunchedEffect(notificationController, backStack.last(), state.currentTab, state.tabSelectionVersion) {
             if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS)
                 notificationController?.requestRefresh()
         }
@@ -209,12 +224,41 @@ fun App() {
             }
         }
         // Refresh on customer catalog/cart entry and store changes. Realtime is a later integration.
-        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.selectedBranch?.id, customerReady) {
+        LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.tabSelectionVersion, state.selectedBranch?.id, customerReady) {
             val route = backStack.last()
             if (customerReady && sessionStatus != SessionStatus.Initializing &&
                 (route == Route.BranchSelect || route == Route.MenuSearch || route == Route.Cart || route == Route.Checkout ||
                     (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
                 state.loadMenus()
+            }
+        }
+        // A tab press refreshes the visible catalog/store data without touching cart mutations.
+        LaunchedEffect(state, state.tabSelectionVersion, customerReady, sessionStatus == SessionStatus.Initializing) {
+            if (state.tabSelectionVersion > 0 && customerReady && sessionStatus != SessionStatus.Initializing &&
+                backStack.last() == Route.Main && state.currentTab in setOf(MainTab.MENU, MainTab.STORE)) {
+                state.loadBranches()
+                if (userId != null) state.refreshCart()
+            }
+        }
+        // Refresh the verified profile on an explicit My tab press, without replacing the
+        // customer screen with account verification while a normal read is in progress.
+        var profileTabRefreshing by remember(userId) { mutableStateOf(false) }
+        LaunchedEffect(state, state.tabSelectionVersion, userId) {
+            if (state.tabSelectionVersion > 0 && state.currentTab == MainTab.MY &&
+                backStack.last() == Route.Main && userId != null && auth != null &&
+                customerReady && !profileLoading) {
+                profileTabRefreshing = true
+                try {
+                    profile = auth.loadOwnProfile(userId)
+                    profileError = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    profile = null
+                    profileError = true
+                } finally {
+                    profileTabRefreshing = false
+                }
             }
         }
         // Load only the verified customer's cart; staff/guest never use this API.
@@ -226,12 +270,17 @@ fun App() {
         }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
         var orderHistory by remember(userId) { mutableStateOf<OrderHistory>(OrderHistory.Loading) }
+        var historyFilter by remember(userId) { mutableStateOf(OrderHistoryFilter.ALL) }
         var historyRetry by remember(userId) { mutableStateOf(0) }
         var historyRefreshing by remember(userId) { mutableStateOf(false) }
         val historyRoute = backStack.last()
         val historyVisible = historyRoute == Route.OrderHistory ||
             (historyRoute is Route.OrderDetail && historyRoute.ownerId == userId)
-        LaunchedEffect(userId, customerReady, historyRoute, historyRetry, latestOrderEvent) {
+        val latestGroupHistoryEvent = (notificationController?.inbox as? NotificationInbox.Ready)
+            ?.takeIf { it.ownerId == userId }?.items?.firstOrNull {
+                it.kind == NotificationKind.GROUP_ORDER_CONFIRMED
+            }?.id
+        LaunchedEffect(userId, customerReady, historyRoute, historyRetry, latestOrderEvent, latestGroupHistoryEvent) {
             if (userId == null || !customerReady || !historyVisible || auth == null) {
                 orderHistory = OrderHistory.Loading
                 historyRefreshing = false
@@ -303,7 +352,7 @@ fun App() {
         // Keep staff screens separate from customer navigation and local cart/group state.
         if (userId != null && !customerReady) {
             Surface(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (staffProfile != null && !profileLoading && auth != null) {
                         key(userId, staffProfile.staffStoreId) {
                             val staff = remember(staffProfile, auth) { auth.staffFor(staffProfile) }
@@ -324,22 +373,49 @@ fun App() {
                 GroupRoomController(auth.groupRoomFor(userId), userId, roomRoute.groupId)
             else null
         }
+        val recentOrderStoresLoader = remember(auth, userId, customerReady) {
+            if (auth != null && userId != null && customerReady) {
+                val historyRepository = auth.orderHistoryFor(userId)
+                suspend { historyRepository.loadRecentOrderStoreIds() }
+            } else null
+        }
         // Do not display the demo membership barcode as a real user's barcode.
         if (state.locationEnabled) {
             key(state, state.locationRefreshRequest) { ObserveBranchLocation(state::applyCurrentLocation) }
         }
+        val currentRoute = backStack.last()
+        val detailWindow = remember { MenuDetailWindowState() }
+        val showFavoriteStatus = userId != null && (currentRoute == Route.BranchSelect || currentRoute == Route.MenuSearch ||
+            (currentRoute == Route.Main && (state.currentTab == MainTab.MENU ||
+                state.currentTab == MainTab.STORE || state.menuDetail != null)))
+        val showCartStatus = (currentRoute == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null)) ||
+            currentRoute == Route.Checkout || currentRoute == Route.MenuSearch
+        val hasTopBanner = (showFavoriteStatus && !state.favoritesBusy && state.favoritesError != null) ||
+            (showCartStatus && state.hasRemoteCart && !state.cartBusy && state.cartError != null)
+        val isDetailHost = (currentRoute == Route.Main && state.menuDetail != null) ||
+            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail
+        val drawBehindStatus = isDetailHost && detailWindow.isActive(currentRoute) && !hasTopBanner
+        val safeInsets = WindowInsets.safeDrawing
+        val detailTop = if (drawBehindStatus) safeInsets.asPaddingValues().calculateTopPadding() else 0.dp
+        val rootInsets = if (drawBehindStatus)
+            safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        else safeInsets
+        CompositionLocalProvider(
+            LocalMenuDetailWindow provides detailWindow,
+            LocalMenuDetailHost provides currentRoute,
+            LocalMenuDetailTopInset provides detailTop,
+        ) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect || backStack.last() == Route.MenuSearch)) {
-                    FavoriteSyncStatus(state)
-                }
-                if (backStack.last() == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null) ||
-                    (backStack.last() == Route.Checkout || backStack.last() == Route.MenuSearch)) CartSyncStatus(state)
+            CafeInteractionHost(state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets)) {
+            Column(Modifier.fillMaxSize()) {
+                if (showFavoriteStatus) FavoriteSyncStatus(state)
+                if (showCartStatus) CartSyncStatus(state)
                 PageMotion(backStack.last(), pageDirection, Modifier.weight(1f).fillMaxSize()) {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
                             state,
-                            onSelected = { state.currentTab = MainTab.MENU; reset(Route.Main) },
+                            loadRecentOrderStoreIds = recentOrderStoresLoader,
+                            onSelected = { state.selectMainTab(MainTab.MENU); reset(Route.Main) },
                             onBack = if (backStack.size > 1) ::pop else null,
                             onOpenFavorites = {
                                 if (userId == null) openAuth() else {
@@ -368,6 +444,7 @@ fun App() {
                             accountProfile = profile,
                             profileLoading = profileLoading,
                             profileError = profileError,
+                            profileRefreshing = profileTabRefreshing,
                             onLoginRequired = ::openAuth,
                             onOpenSettings = { push(Route.Settings) },
                             onOpenNotificationSettings = { push(Route.NotificationSettings) },
@@ -433,7 +510,8 @@ fun App() {
                         Route.OrderHistory -> if (userId != null) {
                             OrderHistoryScreen(userId, orderHistory, onBack = ::pop,
                                 onOpenOrder = { push(Route.OrderDetail(userId, it)) },
-                                onRetry = { historyRetry++ }, refreshing = historyRefreshing)
+                                onRetry = { historyRetry++ }, refreshing = historyRefreshing,
+                                filter = historyFilter, onFilterChange = { historyFilter = it })
                         } else {
                             MemberAccessScreen("주문 내역", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
@@ -466,7 +544,7 @@ fun App() {
                                     push(Route.OrderDetail(userId, orderId))
                                 },
                                 onOpenCart = { reset(Route.Main); push(Route.Cart) },
-                                onDone = { state.currentTab = MainTab.MENU; reset(Route.Main) })
+                                onDone = { state.selectMainTab(MainTab.MENU); reset(Route.Main) })
                         } else {
                             MemberAccessScreen("결제", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
@@ -485,6 +563,8 @@ fun App() {
                                         initialNickname = profile?.name.orEmpty(),
                                         onBack = ::pop,
                                         onSuccess = { id ->
+                                            state.showFeedback(if (route is Route.GroupCreate)
+                                                "그룹이 생성되었습니다." else "그룹에 참여했습니다.")
                                             pop()
                                             push(Route.GroupDetail(owner, id))
                                         },
@@ -535,10 +615,12 @@ fun App() {
                         MainTab.GROUP,
                         (notificationController?.inbox ?: NotificationInbox.NotConnected).forAccount(userId).unreadCount,
                         enabled = !groupDirectory.writing && activeGroupRoom?.writing != true && activeGroupRoom?.selectionSessionId == null && activeGroupRoom?.checkoutActionPending != true,
-                        onSelect = { tab -> state.currentTab = tab; reset(Route.Main) },
+                        onSelect = { tab -> state.selectMainTab(tab); reset(Route.Main) },
                     )
                 }
             }
+            }
+        }
         }
     }
 }

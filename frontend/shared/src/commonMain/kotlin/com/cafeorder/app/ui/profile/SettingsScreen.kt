@@ -11,11 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import io.github.jan.supabase.auth.status.SessionStatus
 
@@ -29,7 +33,7 @@ fun SettingsScreen(
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     var confirmSignOut by remember(user?.id) { mutableStateOf(false) }
-    var clearHistory by remember(state) { mutableStateOf<String?>(null) }
+    var clearHistory by remember(state) { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("설정", onBack)
@@ -64,8 +68,7 @@ fun SettingsScreen(
                 }
                 Switch(checked = state.locationEnabled, onCheckedChange = state::updateLocationEnabled)
             }
-            SettingsAction("최근 검색어 삭제", { clearHistory = "search" }, enabled = state.storeSearchHistory.isNotEmpty())
-            SettingsAction("최근 선택 매장 삭제", { clearHistory = "branches" }, enabled = state.recentBranchIds.isNotEmpty())
+            SettingsAction("최근 검색어 삭제", { clearHistory = true }, enabled = state.storeSearchHistory.isNotEmpty())
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
             SectionLabel("서비스")
             SettingsAction("이용 안내", { help = true })
@@ -79,32 +82,41 @@ fun SettingsScreen(
             }
         }
     }
-    if (confirmSignOut) AlertDialog(
-        onDismissRequest = { confirmSignOut = false }, containerColor = Paper,
+    if (confirmSignOut) CafeAlertDialog(
+        onDismissRequest = { confirmSignOut = false },
         title = { Text("로그아웃할까요?") }, text = { Text("다시 로그인하면 주문 내역과 찜을 확인할 수 있어요.") },
-        confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
-        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } },
+        confirmButton = { CafeDialogButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
+        dismissButton = { CafeDialogButton(primary = false, onClick = { confirmSignOut = false }) { Text("취소") } },
     )
-    clearHistory?.let { target ->
-        val label = if (target == "search") "최근 검색어" else "최근 선택 매장"
-        AlertDialog(onDismissRequest = { clearHistory = null }, containerColor = Paper,
-            title = { Text("${label}을 삭제할까요?") },
-            text = { Text("이 기기에 저장된 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
-            confirmButton = { TextButton(onClick = {
-                if (target == "search") state.clearStoreSearchHistory() else state.clearRecentBranches()
-                clearHistory = null
+    if (clearHistory) {
+        CafeAlertDialog(onDismissRequest = { clearHistory = false },
+            title = { Text("최근 검색어를 삭제할까요?") },
+            text = { Text("이 기기에 저장된 검색 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
+            confirmButton = { CafeDialogButton(destructive = true, onClick = {
+                state.clearStoreSearchHistory()
+                clearHistory = false
             }) { Text("삭제") } },
-            dismissButton = { TextButton(onClick = { clearHistory = null }) { Text("취소") } })
+            dismissButton = { CafeDialogButton(primary = false, onClick = { clearHistory = false }) { Text("취소") } })
     }
     if (help) UsageHelpDialog { help = false }
 }
 
-/** Only in-app list presentation. This is not an OS push-notification subscription setting. */
+/** Push preference (local only until delivery is integrated) and in-app list presentation. */
 @Composable
 fun NotificationSettingsScreen(state: AppState, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("알림 설정", onBack)
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionLabel("푸시 알림")
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("앱 푸시 알림", style = MaterialTheme.typography.bodyLarge)
+                    Text("수신 기능 준비 중 · 설정만 저장돼요.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(checked = state.pushNotificationsEnabled, onCheckedChange = state::updatePushNotificationsEnabled,
+                    modifier = Modifier.semantics { contentDescription = "앱 푸시 알림" })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
             SectionLabel("알림 목록 표시")
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

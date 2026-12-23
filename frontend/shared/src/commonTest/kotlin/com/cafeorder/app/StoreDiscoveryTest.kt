@@ -22,7 +22,7 @@ class StoreDiscoveryTest {
 
     @Test fun searchSupportsNameAddressAndBrandTerms() {
         val branch = Branch("store", "스마트오더 한림캠퍼스점", "강원 춘천시 한림대학길")
-        assertEquals("한림캠퍼스점", branch.displayBranchName)
+        assertEquals("스마트오더 한림캠퍼스점", branch.displayBranchName)
         assertTrue(branch.matchesStoreSearch("춘천 한림"))
         assertTrue(branch.matchesStoreSearch("siso 한림"))
         assertTrue(branch.matchesStoreSearch("시소커피"))
@@ -33,18 +33,28 @@ class StoreDiscoveryTest {
         assertNull(atPoint.distanceLabelFrom(null))
     }
 
-    @Test fun searchHistoryAndRecentSelectionsAreBoundedAndPerAccount() {
+    @Test fun storeCardDisplaysServerNameWithoutBrandRewriting() {
+        listOf("명동역점", "스마트오더 명동역점", "스마트 오더 명동역점",
+            "시소커피 명동역점", "시소커피명동역점", "SISO Coffee 명동역점").forEach { raw ->
+            val branch = Branch("stable-id", raw, "서울")
+            assertEquals(raw, branch.displayBranchName)
+            assertEquals(raw, branch.name)
+            assertEquals("stable-id", branch.id)
+        }
+        assertEquals("시소커피", Branch("id", "시소커피", "").displayBranchName)
+        assertEquals("매장 정보 확인 필요", Branch("id", " ", "").displayBranchName)
+    }
+
+    @Test fun searchHistoryIsBoundedAndPerAccountAndSelectedBranchPersists() {
         val store = MemoryStore()
         val a = AppState(LocalCafeRepository.forAccount(store, "a"))
         a.rememberStoreSearch("  한림  ")
         a.rememberStoreSearch("춘천")
         a.rememberStoreSearch("한림")
         assertEquals(listOf("한림", "춘천"), a.storeSearchHistory)
-        assertTrue(a.recentBranches.isEmpty()) // startup fallback is not a visit
         val chosen = a.branches.last()
         a.selectedBranch = chosen
         a.selectedBranch = chosen
-        assertEquals(listOf(chosen.id), a.recentBranchIds)
         a.updateLocationEnabled(false)
         a.applyCurrentLocation(GeoPoint(37.0, 127.0))
         assertNull(a.currentLocation)
@@ -52,21 +62,18 @@ class StoreDiscoveryTest {
 
         val restored = AppState(LocalCafeRepository.forAccount(store, "a"))
         assertEquals(a.storeSearchHistory, restored.storeSearchHistory)
-        assertEquals(listOf(chosen), restored.recentBranches)
+        assertEquals(chosen.id, restored.selectedBranch?.id)
         assertFalse(restored.locationEnabled)
         assertTrue(restored.unreadNotificationsOnly)
         val b = AppState(LocalCafeRepository.forAccount(store, "b"))
         assertTrue(b.storeSearchHistory.isEmpty())
-        assertTrue(b.recentBranches.isEmpty())
         assertTrue(b.locationEnabled)
         assertFalse(b.unreadNotificationsOnly)
         restored.removeStoreSearch("한림")
         assertEquals(listOf("춘천"), restored.storeSearchHistory)
         restored.clearStoreSearchHistory()
-        restored.clearRecentBranches()
         val cleared = AppState(LocalCafeRepository.forAccount(store, "a"))
         assertTrue(cleared.storeSearchHistory.isEmpty())
-        assertTrue(cleared.recentBranches.isEmpty())
         assertEquals(chosen.id, cleared.selectedBranch?.id)
         repeat(15) { cleared.rememberStoreSearch("검색$it") }
         assertEquals(10, cleared.storeSearchHistory.size)

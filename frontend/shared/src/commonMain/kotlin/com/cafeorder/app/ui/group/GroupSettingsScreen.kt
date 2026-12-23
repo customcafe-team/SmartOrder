@@ -24,7 +24,10 @@ import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.PageMotion
 import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.components.LocalCafeFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -55,6 +58,7 @@ fun GroupSettingsScreen(
     onExitGroup: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val feedback = LocalCafeFeedback.current
     val owner = controller.ownerId
     val group = controller.directory?.forAccount(owner)?.firstOrNull { it.id == groupId }
     val self = group?.members?.firstOrNull { it.userId == owner }
@@ -94,11 +98,12 @@ fun GroupSettingsScreen(
         notice = null
         scope.launch {
             if (controller.manage(groupId, action)) {
+                feedback(if (exits) "그룹 설정이 완료되었습니다." else "변경사항이 저장되었습니다.")
                 if (exits) onExitGroup()
                 else {
                     if (action !is GroupManagementAction.OrderPermission &&
                         action !is GroupManagementAction.Delegate) overview()
-                    notice = "변경했어요."
+                    notice = null
                 }
             }
         }
@@ -119,14 +124,13 @@ fun GroupSettingsScreen(
                     }
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             RefreshableContent(controller.refreshing, { scope.launch {
                 if (!controller.writing) {
                     controller.clearWriteError()
                     notice = null
                     controller.refresh()
                 }
-            } }, Modifier.weight(1f).fillMaxWidth()) {
+            } }, Modifier.weight(1f).fillMaxWidth(), backgroundLoading = busy) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp),
                 ) {
@@ -179,7 +183,7 @@ fun GroupSettingsScreen(
                                     }
                                 }
                                 notice?.let {
-                                    Text(it, color = Walnut, style = MaterialTheme.typography.bodyMedium,
+                                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.padding(top = 16.dp))
                                 }
                             }
@@ -187,7 +191,7 @@ fun GroupSettingsScreen(
                                 val sections = group.memberSections()
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     notice?.let {
-                                        Text(it, color = Walnut, style = MaterialTheme.typography.bodySmall)
+                                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     }
                                     MemberRoleCard("팀장", sections.leaders, owner,
                                         emptyLabel = "팀장 정보를 확인해 주세요.")
@@ -333,11 +337,9 @@ fun GroupSettingsScreen(
         val permissionAction = GroupManagementAction.OrderPermission(
             managedMember.userId, !managedMember.canStartOrder)
         val delegateAction = GroupManagementAction.Delegate(managedMember.userId)
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { managedMemberId = null },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = Paper,
-            title = { Text(managedMember.displayName(), style = MaterialTheme.typography.titleMedium) },
+            title = { Text(managedMember.displayName()) },
             text = {
                 Column {
                     val canChangePermission = !busy && controller.writeError == null &&
@@ -359,7 +361,7 @@ fun GroupSettingsScreen(
                             style = MaterialTheme.typography.bodyLarge, color = Espresso)
                         Checkbox(checked = managedMember.canStartOrder, onCheckedChange = null,
                             enabled = canChangePermission,
-                            colors = CheckboxDefaults.colors(checkedColor = Espresso,
+                            colors = CheckboxDefaults.colors(checkedColor = Walnut,
                                 checkmarkColor = Paper, uncheckedColor = Muted))
                     }
                     HorizontalDivider(color = Hairline.copy(alpha = .65f))
@@ -377,27 +379,26 @@ fun GroupSettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { managedMemberId = null }) { Text("닫기") } },
+            confirmButton = { CafeDialogButton(onClick = { managedMemberId = null }) { Text("닫기") } },
         )
     }
     confirmation?.let { request ->
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { if (!busy) confirmation = null },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = Paper,
             title = { Text(request.title) },
             text = { Text(request.message) },
             confirmButton = {
-                TextButton(
+                CafeDialogButton(
+                    destructive = request.destructive,
                     enabled = !busy && group != null && request.action.allowed(group, owner),
                     onClick = {
                         confirmation = null
                         if (request.action is GroupManagementAction.OrderPermission) managedMemberId = null
                         submit(request.action, request.exits)
                     },
-                ) { Text(request.button, color = if (request.destructive) MaterialTheme.colorScheme.error else Espresso) }
+                ) { Text(request.button) }
             },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("취소") } },
+            dismissButton = { CafeDialogButton(primary = false, onClick = { confirmation = null }) { Text("취소") } },
         )
     }
 }
@@ -505,6 +506,7 @@ private fun SettingsRow(
 @Composable
 private fun InviteCodePanel(code: String, enabled: Boolean) {
     val copyCode = rememberInviteCodeCopier()
+    val feedback = LocalCafeFeedback.current
     var result by remember(code) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(result) {
         if (result != null) {
@@ -517,7 +519,7 @@ private fun InviteCodePanel(code: String, enabled: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(when (result) {
-                true -> "복사했어요"
+                true -> "초대 코드"
                 false -> "복사 실패"
                 null -> "초대 코드"
             }, color = if (result == false) MaterialTheme.colorScheme.error else Muted,
@@ -525,7 +527,10 @@ private fun InviteCodePanel(code: String, enabled: Boolean) {
             Text(code, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            IconButton(onClick = { result = copyCode(code) }, enabled = enabled,
+            IconButton(onClick = {
+                result = copyCode(code)
+                if (result == true) feedback("초대 코드가 복사되었습니다.")
+            }, enabled = enabled,
                 modifier = Modifier.size(48.dp).semantics {
                     contentDescription = if (result == true) "초대 코드 복사됨" else "초대 코드 복사"
                 }) {

@@ -17,6 +17,7 @@ data class MenuCatalogDto(
     val description: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("is_active") val isActive: Boolean,
+    @SerialName("exclusive_store_id") val exclusiveStoreId: String? = null,
 )
 
 @Serializable
@@ -50,6 +51,7 @@ data class MenuDto(
             saleStatus = saleStatus,
             stockQuantity = stockQuantity,
             catalogActive = common.isActive,
+            exclusiveStoreId = common.exclusiveStoreId,
         )
     }
 }
@@ -58,7 +60,7 @@ data class MenuDto(
 class MenuRepository(private val client: SupabaseClient) {
     suspend fun fetchMenus(storeId: String? = null): List<MenuItem> =
         client.from("menus").select(columns = Columns.raw(
-            "id,store_id,catalog_id,status,stock_quantity,menu_catalog(id,category_id,name,price,description,image_url,is_active)"
+            "id,store_id,catalog_id,status,stock_quantity,menu_catalog(id,category_id,name,price,description,image_url,is_active,exclusive_store_id)"
         )) {
             if (!storeId.isNullOrBlank()) filter { eq("store_id", storeId) }
         }.decodeList<MenuDto>().map { it.toModel() }

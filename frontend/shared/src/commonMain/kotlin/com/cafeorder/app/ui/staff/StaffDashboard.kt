@@ -31,8 +31,11 @@ import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.repository.StaffOrder
 import com.cafeorder.app.repository.StaffOrderLine
 import com.cafeorder.app.repository.StaffRepository
+import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.components.LocalCafeFeedback
 import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.components.PageMotion
 import com.cafeorder.app.ui.components.PageMotionDirection
@@ -145,8 +148,8 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
                 StaffTab.entries.forEach { item ->
                     NavigationBarItem(selected = tab == item, onClick = { tab = item },
                         enabled = !signingOut, icon = { StaffIcon(item, tab == item) }, label = { Text(item.label) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Espresso,
-                            selectedTextColor = Espresso, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Walnut,
+                            selectedTextColor = Walnut, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
                 }
             }
         }
@@ -167,7 +170,7 @@ private fun StaffDashboardHeader(storeName: String) {
 
 @Composable
 private fun StaffIcon(tab: StaffTab, selected: Boolean) {
-    val ink = if (selected) Espresso else Muted
+    val ink = if (selected) Walnut else Muted
     Canvas(Modifier.size(24.dp)) {
         val u = size.width / 24f
         val stroke = Stroke(1.7f * u)
@@ -224,14 +227,10 @@ private fun saleLabel(status: MenuSaleStatus): String = when (status) {
 @Composable
 private fun StaffDetailHeader(title: String, busy: Boolean, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
-            onClick = onBack,
-            enabled = !busy,
-            modifier = Modifier.semantics { contentDescription = "뒤로 가기" },
-        ) { Text("‹", fontSize = 30.sp, color = Espresso) }
+        BackNavigationButton(onClick = onBack, enabled = !busy)
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
     HorizontalDivider(color = Hairline)
@@ -259,7 +258,7 @@ private fun StaffFilterDropdown(
                 Text(selectedLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                 Text("▼", fontSize = 10.sp, color = Muted)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            CafeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEachIndexed { index, option ->
                     DropdownMenuItem(text = { Text(option) }, onClick = {
                         expanded = false
@@ -289,6 +288,7 @@ private fun StaffMenus(
     var reload by remember(repository) { mutableStateOf(0) }
     val listState = key(selectedCategoryId, selectedStatus) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
+    val feedback = LocalCafeFeedback.current
     fun refresh() {
         if (!loading && !busy) {
             notice = null
@@ -313,7 +313,8 @@ private fun StaffMenus(
                     scope.launch {
                         try {
                             repository.saveMenu(selected, change)
-                            notice = "변경사항을 저장했어요."
+                            notice = null
+                            feedback("메뉴 변경사항이 저장되었습니다.")
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
                             notice = "저장 결과를 확인하지 못했어요. 재고가 바뀌었거나 권한이 없을 수 있어요. 최신 상태를 확인해 주세요."
@@ -487,6 +488,7 @@ private fun StaffOrders(
     var loadFailed by remember(repository) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val feedback = LocalCafeFeedback.current
     fun refresh() {
         if (!loading && !busy) {
             notice = null
@@ -514,7 +516,7 @@ private fun StaffOrders(
                     busy = true
                     notice = null
                     scope.launch {
-                        try { repository.advanceOrder(selected); notice = "주문 상태를 변경했어요." }
+                        try { repository.advanceOrder(selected); feedback("주문 상태가 변경되었습니다.") }
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { notice = "주문 상태 변경 결과를 확인하지 못했어요. 최신 주문 상태와 권한을 확인해 주세요." }
                         finally { loading = true; onSelect(null); busy = false; reload++ }

@@ -5,6 +5,9 @@ import com.cafeorder.app.ui.components.HaruImage
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.cafeorder.app.ui.components.PageLoadingRing
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -57,7 +60,7 @@ fun ProfileScreen(
     // Reset scroll position when switching between guest and member layouts.
     val scroll = androidx.compose.runtime.key(user?.id) { rememberScrollState() }
     Column(
-        Modifier.fillMaxSize().background(Paper).verticalScroll(scroll).padding(20.dp),
+        Modifier.fillMaxSize().background(Paper).verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (initializing || user == null) {
@@ -69,7 +72,7 @@ fun ProfileScreen(
             initializing -> Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                    PageLoadingRing()
                     Text("로그인 상태 확인 중", color = Muted)
                 }
             }
@@ -169,7 +172,7 @@ private fun ProfileMenuRow(title: String, onClick: () -> Unit) {
 
 @Composable
 internal fun UsageHelpDialog(onClose: () -> Unit) {
-    AlertDialog(onDismissRequest = onClose, containerColor = Paper, shape = RoundedCornerShape(16.dp),
+    CafeAlertDialog(onDismissRequest = onClose,
         title = { Text("이용 안내") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -180,23 +183,22 @@ internal fun UsageHelpDialog(onClose: () -> Unit) {
                 Text("픽업 안내", fontWeight = FontWeight.SemiBold)
                 Text("주문 준비 완료 알림과 주문 상태를 확인한 뒤 선택한 매장에서 메뉴를 수령하세요.", color = Muted)
             }
-        }, confirmButton = { TextButton(onClick = onClose) { Text("닫기") } })
+        }, confirmButton = { CafeDialogButton(onClick = onClose) { Text("닫기") } })
 }
 
 /** 마이페이지 및 앱 시작 시 공통으로 사용하는 확대 바코드. */
 @Composable
 fun MembershipBarcodeDialog(code: String, onDismiss: () -> Unit) {
-    AlertDialog(
+    CafeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("멤버십 바코드") },
-        shape = RoundedCornerShape(12.dp), containerColor = Paper,
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 FakeBarcode(code, Modifier.fillMaxWidth().height(120.dp))
                 Text(code, Modifier.padding(top = 8.dp))
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
+        confirmButton = { CafeDialogButton(onClick = onDismiss) { Text("닫기") } },
     )
 }
 
@@ -217,8 +219,8 @@ internal fun SettingsIconButton(onClick: () -> Unit) {
                 }
                 close()
             }
-            drawPath(outline, Espresso, style = Stroke(width = 1.6f * u, join = StrokeJoin.Round))
-            drawCircle(Espresso, radius = 3.5f * u, center = Offset(12f * u, 12f * u), style = Stroke(1.6f * u))
+            drawPath(outline, Walnut, style = Stroke(width = 1.6f * u, join = StrokeJoin.Round))
+            drawCircle(Walnut, radius = 3.5f * u, center = Offset(12f * u, 12f * u), style = Stroke(1.6f * u))
         }
     }
 }

@@ -50,16 +50,19 @@ data class ConfiguredCartItem(
     val quantity: Int,
     val serverId: String? = null,
     val serverDataValid: Boolean = true,
+    // Storage reference only; menu may be projected to the current ordering store.
+    val sourceMenuId: String = menu.id,
+    val cartStoreBlock: CartStoreBlock? = null,
 ) {
     val variantKey: String get() = "${menu.id}:${options.code}"
-    val key: String get() = serverId?.let { "server:$it" } ?: variantKey
+    val key: String get() = serverId?.let { "server:$it" } ?: "${sourceMenuId}:${options.code}"
     val unitPrice: Int get() = menu.price + options.extraPrice
     val lineTotal: Int get() = unitPrice * quantity
 }
 
 // 기존 포맷 유지: extras bit 1=shot, 2=syrup, 4=fork. 기존 디저트는 포크 불필요로 복원.
 fun encodeCart(items: List<ConfiguredCartItem>): String = items.joinToString(",") {
-    "${it.menu.id}:${it.quantity}:${it.options.code}"
+    "${it.sourceMenuId}:${it.quantity}:${it.options.code}"
 }
 fun decodeCart(raw: String, menus: List<MenuItem>): List<ConfiguredCartItem> {
     val result = linkedMapOf<String, ConfiguredCartItem>()

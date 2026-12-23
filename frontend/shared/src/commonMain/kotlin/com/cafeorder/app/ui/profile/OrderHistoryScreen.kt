@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,14 +13,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.model.HistoryOrder
+import com.cafeorder.app.model.GroupHistoryStatus
 import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.OrderHistoryFilter
 import com.cafeorder.app.model.progressStage
 import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.components.OrderProgressSteps
 import com.cafeorder.app.ui.components.toWon
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 
 @Composable
@@ -30,41 +36,69 @@ fun OrderHistoryScreen(
     onOpenOrder: (String) -> Unit,
     onRetry: (() -> Unit)? = null,
     refreshing: Boolean = false,
+    filter: OrderHistoryFilter = OrderHistoryFilter.ALL,
+    onFilterChange: (OrderHistoryFilter) -> Unit,
 ) {
-    var filter by remember(userId) { mutableStateOf(OrderHistoryFilter.PERSONAL) }
     val visible = history.forAccount(userId)
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        ScreenHeader("주문 내역", onBack)
-        if (refreshing && visible is OrderHistory.Ready) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OrderHistoryFilter.entries.forEach { option ->
-                FilterChip(selected = filter == option, onClick = { filter = option },
-                    label = { Text(option.label) }, shape = RoundedCornerShape(8.dp),
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper))
-            }
-        }
-        HorizontalDivider(color = Hairline)
-        if (filter == OrderHistoryFilter.GROUP) {
-            HistoryMessage("그룹 주문 내역 연동 준비 중이에요.", "그룹 주문 기능이 연결되면 확인할 수 있어요.")
-        } else {
-            if (filter == OrderHistoryFilter.ALL) {
-                Text("현재는 개인 주문 내역만 제공돼요.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodySmall, color = Muted)
+    RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("주문 내역", onBack)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OrderHistoryFilter.entries.forEach { option ->
+                    FilterChip(selected = filter == option, onClick = { onFilterChange(option) },
+                        label = { Text(option.label) }, shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(containerColor = Paper,
+                            selectedContainerColor = Walnut, selectedLabelColor = Paper))
+                }
             }
             when (visible) {
-                OrderHistory.NotConnected -> HistoryMessage("주문 내역 연동 준비 중이에요.", "서버 연동 후 실제 주문 내역을 확인할 수 있어요.")
-                OrderHistory.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                OrderHistory.NotConnected -> HistoryMessage("주문 내역을 확인할 수 없어요.", "로그인 상태를 확인해 주세요.")
+                OrderHistory.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    PageLoadingRing()
+                }
                 OrderHistory.Error -> HistoryMessage("주문 내역을 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
                 is OrderHistory.Ready -> {
+                    val groupBlocked = visible.groupStatus == GroupHistoryStatus.NOT_CONNECTED ||
+                        visible.groupStatus == GroupHistoryStatus.ERROR
+                    val groupNotice = visible.groupStatus != GroupHistoryStatus.AVAILABLE
+                    val groupMessage = when (visible.groupStatus) {
+                        GroupHistoryStatus.NOT_CONNECTED -> "그룹 주문 내역 연동을 기다리고 있어요."
+                        GroupHistoryStatus.ERROR -> "그룹 주문 내역을 불러오지 못했어요."
+                        GroupHistoryStatus.PARTIAL -> "일부 이전 그룹 주문은 상세 기록을 확인할 수 없어요."
+                        GroupHistoryStatus.AVAILABLE -> ""
+                    }
                     val orders = visible.filtered(userId, filter)
-                    if (orders.isEmpty()) {
-                        HistoryMessage("주문 내역이 없어요.", "아직 조회할 개인 주문이 없어요.")
+                    if (filter == OrderHistoryFilter.GROUP && groupBlocked) {
+                        HistoryMessage(groupMessage, "개인 주문 내역은 별도로 확인할 수 있어요.", onRetry)
+                    } else if (orders.isEmpty()) {
+                        if (filter != OrderHistoryFilter.PERSONAL && groupNotice) {
+                            HistoryMessage(groupMessage, "현재 확인 가능한 주문 내역은 없어요.", onRetry)
+                        } else {
+                            HistoryMessage("주문 내역이 없어요.", when (filter) {
+                                OrderHistoryFilter.ALL -> "주문하면 이곳에 내역이 표시돼요."
+                                OrderHistoryFilter.PERSONAL -> "아직 개인 주문 내역이 없어요."
+                                OrderHistoryFilter.GROUP -> "아직 그룹 주문 내역이 없어요."
+                            })
+                        }
                     } else {
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(orders, key = { it.id }) { order ->
-                                HistoryOrderCard(order) { onOpenOrder(order.id) }
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (filter != OrderHistoryFilter.PERSONAL && groupNotice) {
+                                item(key = "group-history-notice") {
+                                    Text(groupMessage, Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(10.dp)).padding(12.dp),
+                                        style = MaterialTheme.typography.bodySmall, color = Walnut)
+                                }
+                            }
+                            orders.groupBy { it.dateLabel }.forEach { (date, dayOrders) ->
+                                item(key = "history-date:$date") {
+                                    Text(date, Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Muted)
+                                }
+                                items(dayOrders, key = { "history-order:${it.id}" }) { order ->
+                                    HistoryOrderCard(order) { onOpenOrder(order.id) }
+                                }
                             }
                         }
                     }
@@ -87,20 +121,32 @@ private fun ColumnScope.HistoryMessage(title: String, message: String, onRetry: 
 
 @Composable
 private fun HistoryOrderCard(order: HistoryOrder, onOpen: () -> Unit) {
-    OutlinedCard(shape = RoundedCornerShape(8.dp), colors = CardDefaults.outlinedCardColors(containerColor = Paper)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(order.orderedAtLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(order.storeName, Modifier.weight(1f), color = Espresso, style = MaterialTheme.typography.titleMedium)
+    OutlinedCard(onClick = onOpen, shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Hairline), colors = CardDefaults.outlinedCardColors(containerColor = Paper)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(order.typeLabel, Modifier.background(Cream, RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = Walnut, style = MaterialTheme.typography.labelSmall)
+                if (order.clockLabel.isNotEmpty()) Text(order.clockLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
                 Text(order.statusLabel, color = Walnut, style = MaterialTheme.typography.labelMedium)
             }
-            Text("${order.typeLabel} · ${order.pickupLabel}", color = Muted, style = MaterialTheme.typography.bodySmall)
-            HorizontalDivider(color = Hairline)
-            Text(order.menuSummary, style = MaterialTheme.typography.titleMedium)
-            Text("${order.paymentModeLabel} · ${order.paymentStatusLabel}", color = Muted, style = MaterialTheme.typography.bodySmall)
-            HistoryField("주문 총액", order.totalAmount?.toWon() ?: "확인 필요")
-            HorizontalDivider(color = Hairline)
-            TextButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("주문 상세 보기") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(order.storeName, Modifier.weight(1f), color = Espresso, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("›", color = Walnut, style = MaterialTheme.typography.titleLarge)
+            }
+            order.groupName?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(order.menuSummary, color = Espresso, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (order.isGroupOrder) "내 메뉴 금액" else order.pickupLabel,
+                    Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text((if (order.isGroupOrder) order.myItemsAmount else order.totalAmount)?.toWon() ?: "확인 필요",
+                    color = Espresso, style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }
@@ -116,40 +162,63 @@ fun OrderDetailScreen(
 ) {
     val visible = history.forAccount(userId)
     val order = visible.find(userId, orderId)
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        ScreenHeader("주문 상세", onBack)
-        if (refreshing && visible is OrderHistory.Ready) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (visible == OrderHistory.Loading) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else if (visible == OrderHistory.Error) {
-            HistoryMessage("주문 정보를 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
-        } else if (order == null) {
-            HistoryMessage("주문 정보를 확인할 수 없어요.", "다시 시도하거나 이전 화면으로 돌아가 주세요.", onRetry)
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OrderProgressTimeline(order)
-                HorizontalDivider(color = Hairline)
-                Text(order.storeName, style = MaterialTheme.typography.titleLarge, color = Espresso)
-                HistoryField("주문 번호", order.id)
-                HistoryField("주문 일시", order.orderedAtLabel)
-                HistoryField("주문 유형", order.typeLabel)
-                HistoryField("이용 방법", order.pickupLabel)
-                HorizontalDivider(color = Hairline)
-                Text("주문 메뉴", style = MaterialTheme.typography.titleMedium)
-                if (order.items.isEmpty()) Text("상세 메뉴 정보 확인 필요", color = Muted)
-                order.items.forEach { item ->
-                    HistoryField("${item.menuName} × ${item.quantity}", item.lineAmount?.toWon() ?: "금액 확인 필요")
-                    if (item.optionLabel.isNotBlank()) Text(item.optionLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
+    RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("주문 상세", onBack)
+            if (visible == OrderHistory.Loading) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PageLoadingRing() }
+            } else if (visible == OrderHistory.Error) {
+                HistoryMessage("주문 정보를 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
+            } else if (order == null) {
+                val message = if (visible is OrderHistory.Ready && visible.groupStatus != GroupHistoryStatus.AVAILABLE)
+                    "그룹 주문 조회를 완료하지 못했어요. 다시 시도해 주세요." else "다시 시도하거나 이전 화면으로 돌아가 주세요."
+                HistoryMessage("주문 정보를 확인할 수 없어요.", message, onRetry)
+            } else {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OrderProgressTimeline(order)
+                    Text(order.storeName, style = MaterialTheme.typography.titleLarge, color = Espresso)
+                    order.groupName?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
+                    HistoryField("주문 번호", order.id)
+                    HistoryField("주문 일시", order.orderedAtLabel)
+                    HistoryField("주문 유형", order.typeLabel)
+                    if (!order.isGroupOrder || order.pickupMode.isNotBlank()) HistoryField("이용 방법", order.pickupLabel)
+                    HorizontalDivider(color = Hairline)
+                    Text(if (order.isGroupOrder) "내가 주문한 메뉴" else "주문 메뉴", style = MaterialTheme.typography.titleMedium)
+                    if (order.items.isEmpty()) Text(
+                        if (order.isGroupOrder && order.isGroupPayer) "내가 선택한 메뉴가 없어요." else "상세 메뉴 정보 확인 필요",
+                        color = Muted)
+                    order.items.forEach { item ->
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("${item.menuName} × ${item.quantity}", Modifier.weight(1f), color = Espresso,
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(item.lineAmount?.toWon() ?: "금액 확인 필요", color = Espresso)
+                            }
+                            if (item.optionLabel.isNotBlank()) Text(item.optionLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (!order.isGroupOrder || !order.requestNote.isNullOrBlank()) {
+                        HorizontalDivider(color = Hairline)
+                        Text("요청사항", style = MaterialTheme.typography.titleMedium)
+                        Text(order.requestNote?.takeIf { it.isNotBlank() } ?: "요청사항 없음", color = Muted)
+                    }
+                    HorizontalDivider(color = Hairline)
+                    Column(Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(14.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("결제 정보", style = MaterialTheme.typography.titleMedium, color = Espresso)
+                        HistoryField("결제 방식", order.paymentModeLabel)
+                        HistoryField(if (order.isGroupOrder) "그룹 결제 상태" else "결제 상태", order.paymentStatusLabel)
+                        if (order.isGroupOrder) {
+                            HistoryField("내 메뉴 금액", order.myItemsAmount?.toWon() ?: "확인 필요")
+                            HistoryField("그룹 주문 총액", order.totalAmount?.toWon() ?: "확인 필요")
+                            Text("내 메뉴 금액은 실제 개인 결제액과 다를 수 있어요.",
+                                color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            HistoryField("주문 총액", order.totalAmount?.toWon() ?: "확인 필요")
+                        }
+                    }
                 }
-                HorizontalDivider(color = Hairline)
-                Text("요청사항", style = MaterialTheme.typography.titleMedium)
-                Text(order.requestNote?.takeIf { it.isNotBlank() } ?: "요청사항 없음", color = Muted)
-                HorizontalDivider(color = Hairline)
-                HistoryField("결제 방식", order.paymentModeLabel)
-                HistoryField("결제 상태", order.paymentStatusLabel)
-                HistoryField("주문 총액", order.totalAmount?.toWon() ?: "확인 필요")
-                if (order.orderType == "GROUP") Text("주문 총액은 개인 결제액과 다를 수 있어요.", color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -165,7 +234,7 @@ private fun OrderProgressTimeline(order: HistoryOrder) {
     ) {
         Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = Espresso)
         if (stage != null) {
-            OrderProgressSteps(stage, foreground = Espresso, background = Cream,
+            OrderProgressSteps(stage, foreground = Walnut, background = Cream,
                 pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
         } else {
             // Cancellation/refund or an unverified payment is not a normal progress sequence.

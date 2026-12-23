@@ -11,7 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +25,7 @@ import com.cafeorder.app.model.personalOrderTarget
 import com.cafeorder.app.model.isGroupNotification
 import com.cafeorder.app.model.relativeTimeLabel
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
@@ -54,18 +55,21 @@ fun NotificationScreen(
             delay(60_000L)
         }
     }
-    RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
+    RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper),
+        backgroundLoading = writing) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 0.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (inbox is NotificationInbox.Ready && onSetUnreadOnly != null) {
                     FilterChip(selected = !unreadOnly, onClick = { onSetUnreadOnly(false) },
-                        label = { Text("전체") }, modifier = Modifier.heightIn(min = 38.dp))
+                        label = { Text("전체") }, modifier = Modifier.heightIn(min = 38.dp),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper))
                     Spacer(Modifier.width(6.dp))
                     FilterChip(selected = unreadOnly, onClick = { onSetUnreadOnly(true) },
-                        label = { Text("안 읽음 ${inbox.unreadCount}") }, modifier = Modifier.heightIn(min = 38.dp))
+                        label = { Text("안 읽음 ${inbox.unreadCount}") }, modifier = Modifier.heightIn(min = 38.dp),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper))
                 }
                 Spacer(Modifier.weight(1f))
                 if (inbox is NotificationInbox.Ready && inbox.unreadCount > 0 && onReadAll != null)
@@ -87,11 +91,10 @@ fun NotificationScreen(
                     if (onRetry != null) TextButton(onClick = onRetry, enabled = !refreshing && !writing) { Text("다시 확인") }
                 }
             }
-            if (writing) LinearProgressIndicator(Modifier.fillMaxWidth())
             when (inbox) {
                 NotificationInbox.NotConnected -> InboxMessage("알림을 확인할 수 없어요.", "로그인 상태를 확인해 주세요.")
                 NotificationInbox.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    PageLoadingRing()
                 }
                 NotificationInbox.Error -> InboxMessage("알림을 불러오지 못했어요.", "다시 시도해 주세요.", onRetry)
                 is NotificationInbox.Ready -> {
@@ -135,14 +138,23 @@ private fun NotificationRow(
 ) {
     val groupTarget = item.isGroupNotification && onOpenGroupSession != null
     val target = item.personalOrderTarget?.takeIf { onOpenOrder != null }
-    val action = if ((!item.isRead && onRead != null) || target != null || groupTarget) Modifier.clickable {
-        if (!item.isRead) onRead?.invoke(item.id)
-        if (groupTarget) onOpenGroupSession?.invoke(item) else target?.let { onOpenOrder?.invoke(it) }
-    } else Modifier
+    val actionLabel = when {
+        groupTarget -> "그룹방 열기"
+        target != null -> "주문 상세 열기"
+        else -> "읽음 처리"
+    }
+    // The full-width row (including icon, message, time and padding) is the
+    // action target. Keep routing and read receipts independent of any visible label.
+    val action = if ((!item.isRead && onRead != null) || target != null || groupTarget)
+        Modifier.clickable(role = Role.Button, onClickLabel = actionLabel) {
+            if (!item.isRead) onRead?.invoke(item.id)
+            if (groupTarget) onOpenGroupSession?.invoke(item) else target?.let { onOpenOrder?.invoke(it) }
+        }
+    else Modifier
     val iconColor = when (item.kind) {
-        NotificationKind.ORDER_READY, NotificationKind.GROUP_ALL_READY -> Color(0xFF4A7156)
-        NotificationKind.ORDER_CANCELLED, NotificationKind.PAYMENT_REFUNDED -> Color(0xFF9C554A)
-        NotificationKind.GROUP_DEADLINE_1M -> Color(0xFF9A692F)
+        NotificationKind.ORDER_READY, NotificationKind.GROUP_ALL_READY -> Success
+        NotificationKind.ORDER_CANCELLED, NotificationKind.PAYMENT_REFUNDED -> Danger
+        NotificationKind.GROUP_DEADLINE_1M -> Warning
         else -> Walnut
     }
     Row(
@@ -164,8 +176,6 @@ private fun NotificationRow(
                     textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 99.dp))
             }
             if (item.message.isNotBlank()) Text(item.message, style = MaterialTheme.typography.bodyMedium, color = Muted)
-            if (groupTarget || target != null) Text(if (groupTarget) "그룹방 ›" else "주문 상세 ›",
-                color = Walnut, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
