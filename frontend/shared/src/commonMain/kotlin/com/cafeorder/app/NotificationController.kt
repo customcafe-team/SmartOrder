@@ -19,10 +19,11 @@ import kotlinx.coroutines.launch
 class NotificationController(
     private val repository: NotificationRepository,
     private val ownerId: String,
+    private val onReadAllConfirmed: () -> Unit = {},
 ) {
     private sealed interface Request {
         data object Refresh : Request
-        data class Read(val ids: List<String>) : Request
+        data class Read(val ids: List<String>, val announceAll: Boolean) : Request
     }
 
     private val requests = Channel<Request>(Channel.BUFFERED)
@@ -43,11 +44,11 @@ class NotificationController(
     }
 
     fun read(id: String) = enqueueRead(inbox.unreadIds(ownerId).filter { it == id })
-    fun readAll() = enqueueRead(inbox.unreadIds(ownerId))
+    fun readAll() = enqueueRead(inbox.unreadIds(ownerId), announceAll = true)
 
-    private fun enqueueRead(ids: List<String>) {
+    private fun enqueueRead(ids: List<String>, announceAll: Boolean = false) {
         if (writing || ids.isEmpty()) return
-        if (requests.trySend(Request.Read(ids)).isSuccess) {
+        if (requests.trySend(Request.Read(ids, announceAll)).isSuccess) {
             writing = true
             writeError = null
         }
@@ -76,13 +77,13 @@ class NotificationController(
         }
     }
 
-    private suspend fun applyRead(ids: List<String>) {
+    private suspend fun applyRead(ids: List<String>, announceAll: Boolean) {
         try {
             repository.markRead(ids)
             val latest = refresh()
             if (latest == null || latest.items.any { it.id in ids && !it.isRead }) {
                 writeError = "읽음 처리를 확인하지 못했어요. 다시 시도해 주세요."
-            }
+            } else if (announceAll) onReadAllConfirmed()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -122,7 +123,7 @@ class NotificationController(
                         refreshQueued = false
                         refresh()
                     }
-                    is Request.Read -> applyRead(request.ids)
+                    is Request.Read -> applyRead(request.ids, request.announceAll)
                 }
             }
         } finally {

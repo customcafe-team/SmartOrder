@@ -33,6 +33,7 @@ import com.cafeorder.app.repository.StaffOrderLine
 import com.cafeorder.app.repository.StaffRepository
 import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.components.LocalCafeFeedback
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.RefreshableContent
@@ -287,6 +288,7 @@ private fun StaffMenus(
     var reload by remember(repository) { mutableStateOf(0) }
     val listState = key(selectedCategoryId, selectedStatus) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
+    val feedback = LocalCafeFeedback.current
     fun refresh() {
         if (!loading && !busy) {
             notice = null
@@ -311,7 +313,8 @@ private fun StaffMenus(
                     scope.launch {
                         try {
                             repository.saveMenu(selected, change)
-                            notice = "변경사항을 저장했어요."
+                            notice = null
+                            feedback("메뉴 변경사항이 저장되었습니다.")
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
                             notice = "저장 결과를 확인하지 못했어요. 재고가 바뀌었거나 권한이 없을 수 있어요. 최신 상태를 확인해 주세요."
@@ -485,6 +488,7 @@ private fun StaffOrders(
     var loadFailed by remember(repository) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val feedback = LocalCafeFeedback.current
     fun refresh() {
         if (!loading && !busy) {
             notice = null
@@ -512,7 +516,7 @@ private fun StaffOrders(
                     busy = true
                     notice = null
                     scope.launch {
-                        try { repository.advanceOrder(selected); notice = "주문 상태를 변경했어요." }
+                        try { repository.advanceOrder(selected); feedback("주문 상태가 변경되었습니다.") }
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { notice = "주문 상태 변경 결과를 확인하지 못했어요. 최신 주문 상태와 권한을 확인해 주세요." }
                         finally { loading = true; onSelect(null); busy = false; reload++ }

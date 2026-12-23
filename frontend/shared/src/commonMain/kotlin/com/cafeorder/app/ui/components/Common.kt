@@ -75,6 +75,10 @@ import com.cafeorder.app.ui.theme.Muted
 import com.cafeorder.app.ui.theme.Paper
 import com.cafeorder.app.ui.theme.Sand
 import com.cafeorder.app.ui.theme.Walnut
+import com.cafeorder.app.ui.theme.SoldOutLine
+import com.cafeorder.app.ui.theme.PhotoShade
+import com.cafeorder.app.ui.theme.PlaceholderLatte
+import com.cafeorder.app.ui.theme.BarcodeInk
 import org.jetbrains.compose.resources.painterResource
 import kotlinx.coroutines.delay
 
@@ -91,6 +95,7 @@ fun Int.toWon(): String {
 /** A simple chevron with its original 48dp touch target; tint may adapt to a photo. */
 @Composable
 fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true, tint: Color = Walnut) {
+    RegisterSwipeBackAction(enabled, onClick)
     IconButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.size(48.dp).semantics { contentDescription = "뒤로 가기" }) {
         Canvas(Modifier.size(24.dp).offset(x = (-6).dp)) {
@@ -336,9 +341,9 @@ fun MenuThumbnail(
         }
         if (soldOut) {
             Canvas(Modifier.matchParentSize()) {
-                drawRect(Color.Black.copy(alpha = 0.48f))
+                drawRect(PhotoShade.copy(alpha = 0.48f))
                 drawLine(
-                    color = Color(0xFFEF4444),
+                    color = SoldOutLine,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, 0f),
                     strokeWidth = 1.dp.toPx(),
@@ -378,7 +383,7 @@ private fun MenuPlaceholderCanvas(
             }
             val drink = when (categoryId) {
                 "ade" -> Sand
-                "latte" -> Color(0xFFB79679)
+                "latte" -> PlaceholderLatte
                 else -> Walnut
             }
             drawPath(cup, drink)
@@ -524,7 +529,7 @@ fun FakeBarcode(code: String, modifier: Modifier = Modifier) {
         val unit = size.width / (widths.sum() * 2)
         var x = 0f
         widths.forEach { w ->
-            drawRect(Color.Black, topLeft = Offset(x, 0f), size = Size(w * unit, size.height))
+            drawRect(BarcodeInk, topLeft = Offset(x, 0f), size = Size(w * unit, size.height))
             x += w * unit * 2
         }
     }

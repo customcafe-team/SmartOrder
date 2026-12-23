@@ -82,8 +82,8 @@ fun MenuDetailScreen(
                     temperatures.forEach { temp ->
                         val selected = options.temperature == temp
                         val hot = temp == DrinkTemperature.HOT
-                        val temperatureColor = if (hot) Color(0xFFA64E48) else Color(0xFF3B6C92)
-                        val temperatureBackground = if (hot) Color(0xFFF2D8D3) else Color(0xFFD7E6F0)
+                        val temperatureColor = if (hot) HotInk else IceInk
+                        val temperatureBackground = if (hot) HotSurface else IceSurface
                         FilterChip(
                             enabled = !submitting,
                             selected = selected,
@@ -269,8 +269,8 @@ private fun MenuDetailScroll(
                 )
             } else {
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .58f),
-                    .5f to Color.Black.copy(alpha = .46f),
+                    0f to PhotoShade.copy(alpha = .58f),
+                    .5f to PhotoShade.copy(alpha = .46f),
                     1f to Color.Transparent,
                 )
             }
@@ -289,7 +289,7 @@ private fun MenuDetailScroll(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackNavigationButton(onClick = onBack, enabled = backEnabled,
-                tint = if (photoBehindHeader && !lightPhotoHeader) Color.White else Espresso)
+                tint = if (photoBehindHeader && !lightPhotoHeader) PhotoOutline else Walnut)
         }
     }
 }

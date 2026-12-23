@@ -144,7 +144,11 @@ internal fun GroupSelectionScreen(
                 onBack = ::back,
                 onConfirm = { options, quantity ->
                     val added = change(draft.groupAdd(detail, options, quantity))
-                    if (added) { direction = PageMotionDirection.BACK; detailId = null }
+                    if (added) {
+                        state.showFeedback("그룹 장바구니에 추가되었습니다.")
+                        direction = PageMotionDirection.BACK
+                        detailId = null
+                    }
                     added
                 },
                 orderingEnabled = canChange && available > 0,
@@ -254,7 +258,10 @@ internal fun GroupSelectionScreen(
                                 color = Muted, style = MaterialTheme.typography.bodySmall)
                             val valid = groupSelectionError(draft, current) == null
                             Button(onClick = { scope.launch {
-                                if (room.saveSelection(current, draft)) onSaved()
+                                if (room.saveSelection(current, draft)) {
+                                    state.showFeedback("그룹 메뉴 선택이 완료되었습니다.")
+                                    onSaved()
+                                }
                             } }, enabled = canChange && valid,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(50)) {
                                 Text(if (room.writing) "저장 중…" else "메뉴 선택 완료")
@@ -284,6 +291,7 @@ internal fun GroupSelectionScreen(
             text = { Text(line.menu.name) },
             confirmButton = { CafeDialogButton(destructive = true, enabled = canChange, onClick = {
                 pendingDelete = null; remove(line)
+                state.showFeedback("그룹 장바구니에서 삭제되었습니다.")
             }) { Text("삭제하기") } },
             dismissButton = { CafeDialogButton(primary = false, onClick = { pendingDelete = null }) { Text("취소") } })
     }

@@ -31,6 +31,9 @@ enum class MainTab(val symbol: String, val label: String) {
 
 enum class FavoriteTab(val label: String) { MENU("메뉴"), STORE("매장") }
 
+/** Account-scoped, transient UI feedback (never persisted). */
+data class CafeFeedback(val id: Long, val message: String)
+
 /**
  * 화면에서 사용하는 Compose 상태와 사용자 동작을 관리한다.
  * 데이터 조회 및 기기 저장은 LocalCafeRepository에 위임한다.
@@ -47,6 +50,16 @@ class AppState(
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
+    private var feedbackSequence = 0L
+    var feedback by mutableStateOf<CafeFeedback?>(null)
+        private set
+    fun showFeedback(message: String) {
+        feedback = CafeFeedback(++feedbackSequence, message)
+    }
+    fun dismissFeedback(id: Long) {
+        if (feedback?.id == id) feedback = null
+    }
+
     // ---- 화면 상태 ----
     var pinnedGroupIds by mutableStateOf(repository.loadPinnedGroupIds())
         private set
@@ -57,6 +70,7 @@ class AppState(
         return runCatching {
             repository.savePinnedGroupIds(next)
             pinnedGroupIds = next
+            showFeedback(if (groupId in next) "그룹이 상단에 고정되었습니다." else "그룹 고정이 해제되었습니다.")
             true
         }.getOrDefault(false)
     }
@@ -196,6 +210,7 @@ class AppState(
     fun clearStoreSearchHistory() {
         storeSearchHistory = emptyList()
         repository.saveSearchHistory(emptyList())
+        showFeedback("최근 검색어가 삭제되었습니다.")
     }
     var locationEnabled by mutableStateOf(repository.loadLocationEnabled())
         private set
@@ -214,6 +229,15 @@ class AppState(
     fun updateUnreadNotificationsOnly(value: Boolean) {
         repository.saveUnreadOnly(value)
         unreadNotificationsOnly = value
+    }
+
+    // Preference only. Push subscriptions/OS permissions are not wired yet.
+    var pushNotificationsEnabled by mutableStateOf(repository.loadPushNotificationsEnabled())
+        private set
+    fun updatePushNotificationsEnabled(value: Boolean) {
+        repository.savePushNotificationsEnabled(value)
+        pushNotificationsEnabled = value
+        showFeedback("푸시 알림 설정이 저장되었습니다.")
     }
 
     // 위치는 이번 앱 실행 중에만 사용하며 저장하거나 서버로 전송하지 않는다.
@@ -462,8 +486,8 @@ class AppState(
     suspend fun addConfiguredToCartSynced(
         menu: MenuItem, options: MenuOptions, quantity: Int, preferredServerId: String? = null,
     ): Boolean {
-        if (remoteOrders == null) return addConfiguredToCart(menu, options, quantity)
-        return mutateServerCart { remote ->
+        val added = if (remoteOrders == null) addConfiguredToCart(menu, options, quantity)
+        else mutateServerCart { remote ->
             val current = menus.firstOrNull { it.id == menu.id } ?: return@mutateServerCart false
             if (quantity !in 1..MAX_CART_QUANTITY || !validMenuOptions(current, options) ||
                 quantity > remainingStock(current)) return@mutateServerCart false
@@ -482,6 +506,9 @@ class AppState(
             }
             true
         }
+        // Quantity changes on an existing row are already visible; announce a new add only.
+        if (added && preferredServerId == null) showFeedback("장바구니에 추가되었습니다.")
+        return added
     }
 
     /** Decrement only. A transition to zero always requires explicit deletion confirmation. */
@@ -599,6 +626,7 @@ class AppState(
         }
         if (!favoriteMenuIds.remove(catalogKey)) favoriteMenuIds.add(catalogKey)
         repository.saveFavoriteMenuIds(favoriteMenuIds)
+        showFavoriteFeedback(catalogKey in favoriteMenuIds)
     }
 
     fun toggleBranchFavorite(id: String) {
@@ -607,8 +635,14 @@ class AppState(
             if (branches.any { it.id == id }) changeRemoteFavorite(FavoriteTarget.STORE, id)
             return
         }
-        if (!favoriteBranchIds.remove(id) && branches.any { it.id == id }) favoriteBranchIds.add(id)
+        if (branches.none { it.id == id } && id !in favoriteBranchIds) return
+        if (!favoriteBranchIds.remove(id)) favoriteBranchIds.add(id)
         repository.saveFavoriteBranchIds(favoriteBranchIds)
+        showFavoriteFeedback(id in favoriteBranchIds)
+    }
+
+    private fun showFavoriteFeedback(selected: Boolean) {
+        showFeedback(if (selected) "찜 목록에 추가되었습니다." else "찜 목록에서 삭제되었습니다.")
     }
 
     /** Call on sign-in, entering the favorites tab, or an explicit retry. */
@@ -647,6 +681,7 @@ class AppState(
                     val confirmed = remote.load()
                     check(confirmed.contains(target, id) == !selected)
                     applyFavorites(confirmed)
+                    showFavoriteFeedback(!selected)
                 } else {
                     applyFavorites(remote.load())
                 }
