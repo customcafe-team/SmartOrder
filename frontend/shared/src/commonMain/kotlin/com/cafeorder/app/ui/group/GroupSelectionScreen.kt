@@ -20,6 +20,7 @@ import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.*
 import com.cafeorder.app.ui.main.CartMenuRow
 import com.cafeorder.app.ui.menu.MenuDetailScreen
+import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -136,6 +137,7 @@ internal fun GroupSelectionScreen(
             MenuDetailScreen(
                 menu = detail,
                 isFavorite = state.isMenuFavorite(detail.id),
+                syncLoading = state.favoritesBusy,
                 onToggleFavorite = { state.toggleMenuFavorite(detail.id) },
                 onBack = ::back,
                 onConfirm = { options, quantity ->
@@ -156,17 +158,15 @@ internal fun GroupSelectionScreen(
                 },
             )
         } else {
-            Column(Modifier.fillMaxSize().background(Paper)) {
+            Box(Modifier.fillMaxSize().background(Paper)) {
+            Column(Modifier.fillMaxSize()) {
                 GroupTopBar(if (showCart) "그룹 장바구니" else "그룹 메뉴 선택", onBack = if (busy) null else ::back)
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Espresso)
                 if (readError != null) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
                         GroupReadError(readError.orEmpty(), ::reload)
                     }
                 } else if (current == null) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp), color = Espresso)
-                    }
+                    Spacer(Modifier.weight(1f))
                 } else {
                     GroupSelectionSummary(
                         storeName = state.branches.firstOrNull { it.id == current.storeId }?.name
@@ -265,6 +265,11 @@ internal fun GroupSelectionScreen(
                         }
                     }
                 }
+            }
+                LoadingRingOverlay(
+                    loading || (current == null && readError == null) || state.favoritesBusy || room.writing,
+                    Modifier.matchParentSize(),
+                )
             }
         }
     }

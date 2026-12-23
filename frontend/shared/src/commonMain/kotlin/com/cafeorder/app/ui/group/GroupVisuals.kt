@@ -28,6 +28,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.PI
 import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.components.BackNavigationButton
 
 @Composable
 internal fun GroupAvatar(name: String, member: Boolean = false,
@@ -132,13 +133,13 @@ internal fun GroupIcon(glyph: GroupGlyph, filled: Boolean = false, enabled: Bool
 
 @Composable
 internal fun GroupTopBar(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         if (onBack != null) Box(Modifier.align(Alignment.CenterStart)) {
-            GroupIconButton(GroupGlyph.BACK, "뒤로 가기", onClick = onBack)
+            BackNavigationButton(onClick = onBack)
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 54.dp))
-        Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 62.dp))
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) { trailing() }
     }
 }

@@ -35,7 +35,15 @@ data class HistoryOrder(
     val requestNote: String?,
     val items: List<HistoryOrderLine>,
     val isTestOrder: Boolean = false,
+    val createdAt: String? = null,
+    val groupName: String? = null,
+    val myItemsAmount: Int? = null,
+    val isGroupPayer: Boolean = false,
 ) {
+    val isGroupOrder: Boolean get() = orderType == "GROUP"
+    val dateLabel: String get() = if (hasRecordedHistoryTime(createdAt)) orderedAtLabel.substringBefore(' ') else "일시 확인 필요"
+    val clockLabel: String get() = if (hasRecordedHistoryTime(createdAt)) orderedAtLabel.substringAfter(' ').substringBefore(' ') else ""
+
     val typeLabel: String get() = when (orderType) {
         "PERSONAL" -> if (isTestOrder) "테스트 주문" else "개인 주문"
         "GROUP" -> "그룹 주문"
@@ -71,7 +79,7 @@ data class HistoryOrder(
     }
     val menuSummary: String get() = items.firstOrNull()?.let {
         if (items.size > 1) "${it.menuName} 외 ${items.size - 1}개 항목" else it.menuName
-    } ?: "메뉴 정보 확인 필요"
+    } ?: if (isGroupOrder && isGroupPayer) "내가 선택한 메뉴 없음" else "메뉴 정보 확인 필요"
 }
 
 /** The current server state determines progress, not event times or fabricated history. */
@@ -130,12 +138,26 @@ internal fun isWithinTrackingHour(createdAt: String, now: Instant): Boolean =
 internal fun isWithinReadyWindow(readyAt: String?, now: Instant): Boolean =
     isWithinTrackingWindow(readyAt, now, 5.minutes)
 
+enum class GroupHistoryStatus { AVAILABLE, PARTIAL, NOT_CONNECTED, ERROR }
+
+@OptIn(kotlin.time.ExperimentalTime::class)
+private fun hasRecordedHistoryTime(value: String?): Boolean = parseTrackingInstant(value) != null
+
+/** Combine order types by the actual UTC instant, not formatted date strings. */
+@OptIn(kotlin.time.ExperimentalTime::class)
+internal fun newestHistoryOrders(orders: List<HistoryOrder>): List<HistoryOrder> =
+    orders.sortedWith(compareByDescending<HistoryOrder> { parseTrackingInstant(it.createdAt) }.thenByDescending { it.id })
+
 /** Ready contains only rows already authorized by the backend for the given account. */
 sealed interface OrderHistory {
     data object NotConnected : OrderHistory
     data object Loading : OrderHistory
     data object Error : OrderHistory
-    data class Ready(val ownerId: String, val orders: List<HistoryOrder>) : OrderHistory
+    data class Ready(
+        val ownerId: String,
+        val orders: List<HistoryOrder>,
+        val groupStatus: GroupHistoryStatus = GroupHistoryStatus.AVAILABLE,
+    ) : OrderHistory
 
     fun forAccount(userId: String?): OrderHistory = when {
         userId == null -> NotConnected

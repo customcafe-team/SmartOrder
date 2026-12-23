@@ -50,6 +50,7 @@ import com.cafeorder.app.ui.main.CheckoutScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.OrderHistory
+import com.cafeorder.app.model.OrderHistoryFilter
 import com.cafeorder.app.model.TrackedOrders
 import com.cafeorder.app.model.NotificationKind
 import com.cafeorder.app.model.kind
@@ -226,12 +227,17 @@ fun App() {
         }
         var checkoutDraft by remember(state) { mutableStateOf(CheckoutDraft()) }
         var orderHistory by remember(userId) { mutableStateOf<OrderHistory>(OrderHistory.Loading) }
+        var historyFilter by remember(userId) { mutableStateOf(OrderHistoryFilter.ALL) }
         var historyRetry by remember(userId) { mutableStateOf(0) }
         var historyRefreshing by remember(userId) { mutableStateOf(false) }
         val historyRoute = backStack.last()
         val historyVisible = historyRoute == Route.OrderHistory ||
             (historyRoute is Route.OrderDetail && historyRoute.ownerId == userId)
-        LaunchedEffect(userId, customerReady, historyRoute, historyRetry, latestOrderEvent) {
+        val latestGroupHistoryEvent = (notificationController?.inbox as? NotificationInbox.Ready)
+            ?.takeIf { it.ownerId == userId }?.items?.firstOrNull {
+                it.kind == NotificationKind.GROUP_ORDER_CONFIRMED
+            }?.id
+        LaunchedEffect(userId, customerReady, historyRoute, historyRetry, latestOrderEvent, latestGroupHistoryEvent) {
             if (userId == null || !customerReady || !historyVisible || auth == null) {
                 orderHistory = OrderHistory.Loading
                 historyRefreshing = false
@@ -324,13 +330,21 @@ fun App() {
                 GroupRoomController(auth.groupRoomFor(userId), userId, roomRoute.groupId)
             else null
         }
+        val recentOrderStoresLoader = remember(auth, userId, customerReady) {
+            if (auth != null && userId != null && customerReady) {
+                val historyRepository = auth.orderHistoryFor(userId)
+                suspend { historyRepository.loadRecentOrderStoreIds() }
+            } else null
+        }
         // Do not display the demo membership barcode as a real user's barcode.
         if (state.locationEnabled) {
             key(state, state.locationRefreshRequest) { ObserveBranchLocation(state::applyCurrentLocation) }
         }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (userId != null && (backStack.last() == Route.Main || backStack.last() == Route.BranchSelect || backStack.last() == Route.MenuSearch)) {
+                if (userId != null && (backStack.last() == Route.BranchSelect || backStack.last() == Route.MenuSearch ||
+                        (backStack.last() == Route.Main && (state.currentTab == MainTab.MENU ||
+                            state.currentTab == MainTab.STORE || state.menuDetail != null)))) {
                     FavoriteSyncStatus(state)
                 }
                 if (backStack.last() == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null) ||
@@ -339,6 +353,7 @@ fun App() {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
                             state,
+                            loadRecentOrderStoreIds = recentOrderStoresLoader,
                             onSelected = { state.currentTab = MainTab.MENU; reset(Route.Main) },
                             onBack = if (backStack.size > 1) ::pop else null,
                             onOpenFavorites = {
@@ -433,7 +448,8 @@ fun App() {
                         Route.OrderHistory -> if (userId != null) {
                             OrderHistoryScreen(userId, orderHistory, onBack = ::pop,
                                 onOpenOrder = { push(Route.OrderDetail(userId, it)) },
-                                onRetry = { historyRetry++ }, refreshing = historyRefreshing)
+                                onRetry = { historyRetry++ }, refreshing = historyRefreshing,
+                                filter = historyFilter, onFilterChange = { historyFilter = it })
                         } else {
                             MemberAccessScreen("주문 내역", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)

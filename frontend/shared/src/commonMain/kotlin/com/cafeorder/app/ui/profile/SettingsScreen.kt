@@ -29,7 +29,7 @@ fun SettingsScreen(
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     var confirmSignOut by remember(user?.id) { mutableStateOf(false) }
-    var clearHistory by remember(state) { mutableStateOf<String?>(null) }
+    var clearHistory by remember(state) { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("설정", onBack)
@@ -64,8 +64,7 @@ fun SettingsScreen(
                 }
                 Switch(checked = state.locationEnabled, onCheckedChange = state::updateLocationEnabled)
             }
-            SettingsAction("최근 검색어 삭제", { clearHistory = "search" }, enabled = state.storeSearchHistory.isNotEmpty())
-            SettingsAction("최근 선택 매장 삭제", { clearHistory = "branches" }, enabled = state.recentBranchIds.isNotEmpty())
+            SettingsAction("최근 검색어 삭제", { clearHistory = true }, enabled = state.storeSearchHistory.isNotEmpty())
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
             SectionLabel("서비스")
             SettingsAction("이용 안내", { help = true })
@@ -85,16 +84,15 @@ fun SettingsScreen(
         confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
         dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } },
     )
-    clearHistory?.let { target ->
-        val label = if (target == "search") "최근 검색어" else "최근 선택 매장"
-        AlertDialog(onDismissRequest = { clearHistory = null }, containerColor = Paper,
-            title = { Text("${label}을 삭제할까요?") },
-            text = { Text("이 기기에 저장된 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
+    if (clearHistory) {
+        AlertDialog(onDismissRequest = { clearHistory = false }, containerColor = Paper,
+            title = { Text("최근 검색어를 삭제할까요?") },
+            text = { Text("이 기기에 저장된 검색 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
             confirmButton = { TextButton(onClick = {
-                if (target == "search") state.clearStoreSearchHistory() else state.clearRecentBranches()
-                clearHistory = null
+                state.clearStoreSearchHistory()
+                clearHistory = false
             }) { Text("삭제") } },
-            dismissButton = { TextButton(onClick = { clearHistory = null }) { Text("취소") } })
+            dismissButton = { TextButton(onClick = { clearHistory = false }) { Text("취소") } })
     }
     if (help) UsageHelpDialog { help = false }
 }

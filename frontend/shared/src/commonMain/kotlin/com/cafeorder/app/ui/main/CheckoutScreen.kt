@@ -17,6 +17,7 @@ import com.cafeorder.app.model.MAX_ORDER_REQUEST_LENGTH
 import com.cafeorder.app.model.OrderServiceType
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.toWon
+import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.theme.*
 
 @Composable
@@ -29,7 +30,8 @@ fun CheckoutScreen(
 ) {
     val branch = state.checkoutBranch
     val ready = state.canOrderCart && branch != null && draft.serviceType != null
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Box(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader("주문하기", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -76,6 +78,8 @@ fun CheckoutScreen(
             }
         }
     }
+        LoadingRingOverlay(state.hasRemoteCart && !state.cartReady && state.cartError == null, Modifier.matchParentSize())
+    }
 }
 
 /** This explicitly opt-in development screen creates test records, never real payments. */
@@ -94,10 +98,10 @@ fun PaymentScreen(
     val attempt = state.pendingTestOrder
     val busy = state.testOrderBusy
     val amount = attempt?.expectedAmount ?: state.cartTotal
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(if (state.testOrdersEnabled) "테스트 주문" else "결제",
             if (busy || receipt != null) null else onBack)
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (receipt != null) {
@@ -168,6 +172,8 @@ fun PaymentScreen(
                     shape = RoundedCornerShape(8.dp)) { Text("돌아가기") }
             }
         }
+    }
+        LoadingRingOverlay(busy, Modifier.matchParentSize())
     }
 }
 

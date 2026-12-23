@@ -3,11 +3,9 @@ package com.cafeorder.app.model
 import com.cafeorder.app.data.distanceKm
 import kotlin.math.roundToInt
 
-/** Keep the server's name unchanged; only remove the redundant franchise prefix for display. */
+/** Display the server-provided name without adding or replacing a brand prefix. */
 internal val Branch.displayBranchName: String
-    get() = listOf("스마트오더 ", "시소커피 ", "siso coffee ").firstOrNull {
-        name.startsWith(it, ignoreCase = true)
-    }?.let { name.drop(it.length).trim().ifBlank { name } } ?: name
+    get() = name.trim().ifBlank { "매장 정보 확인 필요" }
 
 internal fun Branch.matchesStoreSearch(query: String): Boolean =
     query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.all { term ->

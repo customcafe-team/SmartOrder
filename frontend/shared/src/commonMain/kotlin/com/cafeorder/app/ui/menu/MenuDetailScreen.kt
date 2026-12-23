@@ -13,14 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.FavoriteButton
+import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.toWon
+import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -36,6 +35,7 @@ fun MenuDetailScreen(
     availableQuantity: Int = MAX_CART_QUANTITY,
     confirmFailureMessage: () -> String? = { null },
     orderingBlockReason: String? = null,
+    syncLoading: Boolean = false,
 ) {
     var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
     var quantity by remember(menu.id) { mutableStateOf(1) }
@@ -45,11 +45,10 @@ fun MenuDetailScreen(
     val shape = RoundedCornerShape(8.dp)
     val temperatures = availableTemperatures(menu)
     val total = (menu.price + options.extraPrice) * quantity
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !submitting, modifier = Modifier.semantics { contentDescription = "뒤로 가기" }) {
-                Text("‹", fontSize = 28.sp, color = Espresso)
-            }
+    Box(Modifier.fillMaxSize().background(Paper)) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BackNavigationButton(onClick = onBack, enabled = !submitting)
             Spacer(Modifier.weight(1f))
             FavoriteButton(isFavorite, onToggleFavorite, menu.name)
         }
@@ -161,5 +160,7 @@ fun MenuDetailScreen(
                 Text(if (submitting) "담는 중…" else "${total.toWon()} 담기")
             }
         }
+    }
+        LoadingRingOverlay(syncLoading || submitting, Modifier.matchParentSize())
     }
 }

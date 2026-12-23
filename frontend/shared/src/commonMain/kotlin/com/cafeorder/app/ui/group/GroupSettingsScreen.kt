@@ -119,14 +119,13 @@ fun GroupSettingsScreen(
                     }
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             RefreshableContent(controller.refreshing, { scope.launch {
                 if (!controller.writing) {
                     controller.clearWriteError()
                     notice = null
                     controller.refresh()
                 }
-            } }, Modifier.weight(1f).fillMaxWidth()) {
+            } }, Modifier.weight(1f).fillMaxWidth(), backgroundLoading = busy) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp),
                 ) {
