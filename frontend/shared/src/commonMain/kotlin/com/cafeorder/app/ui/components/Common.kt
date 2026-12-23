@@ -1,5 +1,6 @@
 package com.cafeorder.app.ui.components
 
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -157,34 +158,46 @@ fun RefreshableContent(
 }
 
 /** DB image_url 키에 매핑된 메뉴 이미지를 표시하고, 없으면 카테고리 일러스트로 폴백한다. */
+
 @Composable
 fun MenuThumbnail(
     menu: MenuItem,
     modifier: Modifier = Modifier,
     markSoldOut: Boolean = true,
 ) {
-    LaunchedEffect(menu.id, menu.imageUrl) {
-        println("MENU_DEBUG | name=${menu.name}, imageUrl=[${menu.imageUrl}]")
-    }
+    val trimmedUrl = menu.imageUrl?.trim()
+    val isRemoteUrl = trimmedUrl != null &&
+            (trimmedUrl.startsWith("http://") || trimmedUrl.startsWith("https://"))
 
-    val drawableRes = rememberMenuDrawable(menu.imageUrl)
+    val drawableRes = if (isRemoteUrl) null else rememberMenuDrawable(trimmedUrl)
     val shape = RoundedCornerShape(8.dp)
     val soldOut = markSoldOut && menu.visibleInCatalog &&
-        (menu.saleStatus == MenuSaleStatus.SOLD_OUT || menu.stockQuantity == 0)
+            (menu.saleStatus == MenuSaleStatus.SOLD_OUT || menu.stockQuantity == 0)
 
     Box(modifier.clip(shape)) {
-        if (drawableRes != null) {
-            Image(
-                painter = painterResource(drawableRes),
-                contentDescription = menu.name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            MenuPlaceholderCanvas(
-                categoryId = menu.categoryId,
-                modifier = Modifier.fillMaxSize(),
-            )
+        when {
+            isRemoteUrl -> {
+                AsyncImage(
+                    model = trimmedUrl,
+                    contentDescription = menu.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            drawableRes != null -> {
+                Image(
+                    painter = painterResource(drawableRes),
+                    contentDescription = menu.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            else -> {
+                MenuPlaceholderCanvas(
+                    categoryId = menu.categoryId,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (soldOut) {
             Canvas(Modifier.matchParentSize()) {
