@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.shared.generated.resources.Res
@@ -72,7 +71,9 @@ import com.cafeorder.app.ui.menu.LocalMenuDetailHost
 import com.cafeorder.app.ui.menu.LocalMenuDetailTopInset
 import com.cafeorder.app.ui.main.CustomerBottomBar
 import com.cafeorder.app.ui.theme.AppTheme
+import com.cafeorder.app.ui.theme.SplashPaper
 import com.cafeorder.app.ui.components.PageMotion
+import com.cafeorder.app.ui.components.CafeInteractionHost
 import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.staff.StaffDashboard
 import com.cafeorder.app.ui.staff.AccountVerificationScreen
@@ -94,7 +95,7 @@ fun App() {
             showSplash = false
         }
         if (showSplash) {
-            Surface(Modifier.fillMaxSize(), color = Color(0xFFFDF9F5)) {
+            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Image(
                         painter = painterResource(Res.drawable.siso_splash_logo),
@@ -149,7 +150,8 @@ fun App() {
         val customerReady = userId == null || (profile?.id == userId && profile?.isActiveCustomer == true && !profileLoading)
         val notificationController = remember(userId, customerReady, auth) {
             if (userId != null && customerReady && auth != null)
-                NotificationController(auth.notificationsFor(userId), userId)
+                NotificationController(auth.notificationsFor(userId), userId,
+                    onReadAllConfirmed = { state.showFeedback("모든 알림을 읽음 처리했습니다.") })
             else null
         }
         val groupDirectory = remember(userId, customerReady, auth) {
@@ -350,7 +352,7 @@ fun App() {
         // Keep staff screens separate from customer navigation and local cart/group state.
         if (userId != null && !customerReady) {
             Surface(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (staffProfile != null && !profileLoading && auth != null) {
                         key(userId, staffProfile.staffStoreId) {
                             val staff = remember(staffProfile, auth) { auth.staffFor(staffProfile) }
@@ -404,7 +406,8 @@ fun App() {
             LocalMenuDetailTopInset provides detailTop,
         ) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(rootInsets)) {
+            CafeInteractionHost(state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets)) {
+            Column(Modifier.fillMaxSize()) {
                 if (showFavoriteStatus) FavoriteSyncStatus(state)
                 if (showCartStatus) CartSyncStatus(state)
                 PageMotion(backStack.last(), pageDirection, Modifier.weight(1f).fillMaxSize()) {
@@ -560,6 +563,8 @@ fun App() {
                                         initialNickname = profile?.name.orEmpty(),
                                         onBack = ::pop,
                                         onSuccess = { id ->
+                                            state.showFeedback(if (route is Route.GroupCreate)
+                                                "그룹이 생성되었습니다." else "그룹에 참여했습니다.")
                                             pop()
                                             push(Route.GroupDetail(owner, id))
                                         },
@@ -613,6 +618,7 @@ fun App() {
                         onSelect = { tab -> state.selectMainTab(tab); reset(Route.Main) },
                     )
                 }
+            }
             }
         }
         }

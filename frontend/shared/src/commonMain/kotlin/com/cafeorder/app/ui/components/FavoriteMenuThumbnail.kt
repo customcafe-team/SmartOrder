@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -21,8 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.ui.theme.Paper
 import com.cafeorder.app.ui.theme.Walnut
-
-private val MenuFavoriteRose = Color(0xFFC77A89)
+import com.cafeorder.app.ui.theme.FavoriteRose
+import com.cafeorder.app.ui.theme.PhotoOutline
 
 /** The photo and its row still open details; only the small heart toggles the favorite. */
 @Composable
@@ -106,11 +105,11 @@ private fun MenuFavoriteHeart(
             if (onPhoto) {
                 drawPath(heart, Paper, style = Stroke(width = 2.4.dp.toPx(), join = StrokeJoin.Round))
             }
-            drawPath(heart, MenuFavoriteRose)
+            drawPath(heart, FavoriteRose)
         } else {
             // Keep a single white contour on photos and a matching coffee-colored contour on the footer.
             val outlineWidth = if (onPhoto) 1.7.dp.toPx() else 1.7f * u
-            val outlineColor = if (onPhoto) Color.White else Walnut
+            val outlineColor = if (onPhoto) PhotoOutline else Walnut
             drawPath(heart, outlineColor, style = Stroke(width = outlineWidth, join = StrokeJoin.Round))
         }
     }

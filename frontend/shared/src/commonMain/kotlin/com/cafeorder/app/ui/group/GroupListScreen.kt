@@ -109,7 +109,7 @@ fun GroupListScreen(
                                     if (count > 0) {
                                         Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-4).dp)
                                             .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                            .background(MaterialTheme.colorScheme.error, CircleShape)
+                                            .background(Walnut, CircleShape)
                                             .padding(horizontal = 4.dp, vertical = 1.dp)
                                             .semantics { contentDescription = "읽지 않은 주문 활동 ${count}개" },
                                             contentAlignment = Alignment.Center) {

@@ -298,6 +298,7 @@ fun GroupDetailScreen(
                         onRetry = { scope.launch { room.refresh(); controller.refresh() } },
                         onStart = { draft -> scope.launch {
                             if (room.start(group, draft)) {
+                                catalogState.showFeedback("그룹 주문이 시작되었습니다.")
                                 startPage = false
                                 controller.refresh()
                             }
@@ -310,9 +311,12 @@ fun GroupDetailScreen(
                     isLeader = group.leaderId == room.ownerId,
                     enabled = !busy && room.writeError == null,
                     onAccept = { scope.launch {
-                        if (room.respond(session.id, true)) room.openSelection(session.id)
+                        if (room.respond(session.id, true)) {
+                            catalogState.showFeedback("그룹 주문에 참여했습니다.")
+                            room.openSelection(session.id)
+                        }
                     } },
-                    onDecline = { scope.launch { room.respond(session.id, false) } },
+                    onDecline = { scope.launch { if (room.respond(session.id, false)) catalogState.showFeedback("주문 참여를 거절했습니다.") } },
                     onSelect = { room.openSelection(session.id) },
                     onCheckout = { room.openCheckout(session.id) },
                     onCancel = { cancelDialog = true },
@@ -328,7 +332,7 @@ fun GroupDetailScreen(
                 CafeDialogButton(destructive = true, enabled = !busy, onClick = {
                     cancelDialog = false
                     scope.launch {
-                        if (room.cancel(session.id)) controller.refresh()
+                        if (room.cancel(session.id)) { catalogState.showFeedback("그룹 주문이 종료되었습니다."); controller.refresh() }
                     }
                 }) { Text("종료하기") }
             },

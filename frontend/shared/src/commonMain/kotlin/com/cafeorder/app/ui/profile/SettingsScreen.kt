@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
@@ -99,12 +101,22 @@ fun SettingsScreen(
     if (help) UsageHelpDialog { help = false }
 }
 
-/** Only in-app list presentation. This is not an OS push-notification subscription setting. */
+/** Push preference (local only until delivery is integrated) and in-app list presentation. */
 @Composable
 fun NotificationSettingsScreen(state: AppState, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader("알림 설정", onBack)
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionLabel("푸시 알림")
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("앱 푸시 알림", style = MaterialTheme.typography.bodyLarge)
+                    Text("수신 기능 준비 중 · 설정만 저장돼요.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(checked = state.pushNotificationsEnabled, onCheckedChange = state::updatePushNotificationsEnabled,
+                    modifier = Modifier.semantics { contentDescription = "앱 푸시 알림" })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
             SectionLabel("알림 목록 표시")
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -152,7 +152,10 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                     enabled = state.canEditCart && !loading,
                     onClick = {
                         pendingDelete = null
-                        scope.launch { state.deleteConfiguredFromCartSynced(item) }
+                        scope.launch {
+                            if (state.deleteConfiguredFromCartSynced(item))
+                                state.showFeedback("장바구니에서 삭제되었습니다.")
+                        }
                     },
                 ) { Text("삭제") }
             },
@@ -242,7 +245,7 @@ internal fun CartMenuRow(
     HorizontalDivider(color = Hairline)
 }
 
-/** The visible circle is only 25dp; the button itself has a 44dp hit area. */
+/** Keep the visible 25dp glyph, with a wider touch target and a compact row. */
 @Composable
 private fun CartQuantityButton(
     increase: Boolean,
@@ -254,7 +257,7 @@ private fun CartQuantityButton(
     IconButton(
         onClick = onClick,
         enabled = eligible && !busy,
-        modifier = Modifier.size(44.dp).semantics { contentDescription = description },
+        modifier = Modifier.size(width = 44.dp, height = 36.dp).semantics { contentDescription = description },
     ) {
         Canvas(Modifier.size(25.dp)) {
             val stroke = 1.4.dp.toPx()
@@ -288,7 +291,7 @@ private fun CartTrashButton(
     IconButton(
         onClick = onClick,
         enabled = eligible && !busy,
-        modifier = Modifier.size(44.dp).semantics { contentDescription = description },
+        modifier = Modifier.size(width = 44.dp, height = 36.dp).semantics { contentDescription = description },
     ) {
         Canvas(Modifier.size(20.dp)) {
             val u = size.width / 24f

@@ -62,6 +62,10 @@ class LocalCafeRepository(
     fun loadLocationEnabled(): Boolean = storage?.read("nearby_location_enabled") != "false"
     fun saveLocationEnabled(value: Boolean) { storage?.write("nearby_location_enabled", value.toString()) }
 
+    // Per-account preference on this device. Default off until push is integrated.
+    fun loadPushNotificationsEnabled(): Boolean = storage?.read("push_notifications_enabled") == "true"
+    fun savePushNotificationsEnabled(value: Boolean) { storage?.write("push_notifications_enabled", value.toString()) }
+
     fun loadUnreadOnly(): Boolean = storage?.read("notification_unread_only") == "true"
     fun saveUnreadOnly(value: Boolean) { storage?.write("notification_unread_only", value.toString()) }
 

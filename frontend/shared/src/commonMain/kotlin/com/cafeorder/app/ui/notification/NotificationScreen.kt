@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -153,9 +152,9 @@ private fun NotificationRow(
         }
     else Modifier
     val iconColor = when (item.kind) {
-        NotificationKind.ORDER_READY, NotificationKind.GROUP_ALL_READY -> Color(0xFF4A7156)
-        NotificationKind.ORDER_CANCELLED, NotificationKind.PAYMENT_REFUNDED -> Color(0xFF9C554A)
-        NotificationKind.GROUP_DEADLINE_1M -> Color(0xFF9A692F)
+        NotificationKind.ORDER_READY, NotificationKind.GROUP_ALL_READY -> Success
+        NotificationKind.ORDER_CANCELLED, NotificationKind.PAYMENT_REFUNDED -> Danger
+        NotificationKind.GROUP_DEADLINE_1M -> Warning
         else -> Walnut
     }
     Row(

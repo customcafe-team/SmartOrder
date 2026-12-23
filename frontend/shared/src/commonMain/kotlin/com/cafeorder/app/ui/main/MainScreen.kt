@@ -205,7 +205,7 @@ fun CustomerBottomBar(
                 ) {
                     val unread = if (tab == MainTab.NOTIFICATIONS) unreadCount else 0
                     if (unread > 0) {
-                        BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                        BadgedBox(badge = { Badge(containerColor = Walnut, contentColor = Paper) { Text(if (unread > 99) "99+" else unread.toString()) } }) {
                             TabIcon(tab, active)
                         }
                     } else {

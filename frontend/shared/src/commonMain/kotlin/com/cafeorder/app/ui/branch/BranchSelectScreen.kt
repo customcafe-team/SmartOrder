@@ -110,7 +110,9 @@ fun BranchSelectScreen(
     }
     fun selectBranch(branch: Branch) {
         if (searching) finishSearch()
+        val changed = state.selectedBranch?.id != branch.id
         state.selectedBranch = branch
+        if (changed) state.showFeedback("주문 지점이 변경되었습니다.")
         onSelected()
     }
 

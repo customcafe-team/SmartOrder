@@ -216,8 +216,13 @@ internal fun GroupCheckoutPanel(
                             if (done) {
                                 if (action == CheckoutAction.CONVERT) {
                                     state.refreshCart()
+                                    state.showFeedback(if (state.cartReady) "개인 장바구니로 이동되었습니다." else "변경 결과를 다시 확인해 주세요.")
                                     onConverted()
-                                } else onFinished()
+                                } else {
+                                    state.showFeedback(if (action == CheckoutAction.CANCEL)
+                                        "그룹 주문이 종료되었습니다." else "그룹 주문이 확정되었습니다.")
+                                    onFinished()
+                                }
                             }
                         } finally {
                             room.endCheckoutAction()

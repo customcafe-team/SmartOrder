@@ -16,10 +16,28 @@ val Cream = Color(0xFFF5F0E8)
 val Sand = Color(0xFFD8C5AF)
 // Shared action/selection color for filled buttons, outlines and custom icons.
 val Walnut = Color(0xFF493A32)
-val Espresso = Color(0xFF292420)
+// Legacy text/ink references now use exactly the same warm brown as controls.
+val Espresso = Walnut
 val Paper = Color(0xFFFFFCF8)
 val Muted = Color(0xFF796E64)
 val Hairline = Color(0xFFE3DAD0)
+
+// Semantic colors: keep functional meaning, not independent decoration.
+val FavoriteRose = Color(0xFFC77A89)
+val Danger = Color(0xFF9C554A)
+val DangerSurface = Color(0xFFF3DED8)
+val Success = Color(0xFF4A7156)
+val Warning = Color(0xFF9A692F)
+val HotInk = Color(0xFFA64E48)
+val HotSurface = Color(0xFFF2D8D3)
+val IceInk = Color(0xFF3B6C92)
+val IceSurface = Color(0xFFD7E6F0)
+val SoldOutLine = Color(0xFFEF4444)
+val PhotoShade = Color.Black
+val PhotoOutline = Color.White
+val PlaceholderLatte = Color(0xFFB79679)
+val BarcodeInk = Color.Black
+val SplashPaper = Color(0xFFFDF9F5)
 
 private val Colors = lightColorScheme(
     primary = Walnut,
@@ -32,6 +50,10 @@ private val Colors = lightColorScheme(
     onSecondaryContainer = Walnut,
     tertiary = Walnut,
     onTertiary = Paper,
+    error = Danger,
+    onError = Paper,
+    errorContainer = DangerSurface,
+    onErrorContainer = Danger,
     background = Paper,
     onBackground = Espresso,
     surface = Paper,
