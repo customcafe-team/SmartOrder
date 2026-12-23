@@ -6,8 +6,6 @@ on:
   push:
     branches:
       - test/ios-device-build
-    paths:
-      - '.github/workflows/ios-device-build.yml'
   workflow_dispatch:
 
 permissions:
