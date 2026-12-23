@@ -21,6 +21,8 @@ import com.cafeorder.app.ui.components.*
 import com.cafeorder.app.ui.main.CartMenuRow
 import com.cafeorder.app.ui.menu.MenuDetailScreen
 import com.cafeorder.app.ui.components.LoadingRingOverlay
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -224,7 +226,10 @@ internal fun GroupSelectionScreen(
                                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = open).padding(vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    MenuThumbnail(menu, Modifier.size(64.dp))
+                                    FavoriteMenuThumbnail(menu, Modifier.size(64.dp),
+                                        isFavorite = state.isMenuFavorite(menu.id),
+                                        onToggleFavorite = { state.toggleMenuFavorite(menu.id) },
+                                        favoriteEnabled = !busy)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(menu.name, style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -275,19 +280,17 @@ internal fun GroupSelectionScreen(
     }
 
     pendingDelete?.let { line ->
-        AlertDialog(onDismissRequest = { pendingDelete = null }, containerColor = Paper,
-            shape = RoundedCornerShape(18.dp), title = { Text("메뉴를 삭제할까요?") },
+        CafeAlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("메뉴를 삭제할까요?") },
             text = { Text(line.menu.name) },
-            confirmButton = { TextButton(enabled = canChange, onClick = {
+            confirmButton = { CafeDialogButton(destructive = true, enabled = canChange, onClick = {
                 pendingDelete = null; remove(line)
             }) { Text("삭제하기") } },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("취소") } })
+            dismissButton = { CafeDialogButton(primary = false, onClick = { pendingDelete = null }) { Text("취소") } })
     }
-    if (discard) AlertDialog(onDismissRequest = { discard = false }, containerColor = Paper,
-        shape = RoundedCornerShape(18.dp), title = { Text("변경한 메뉴를 저장하지 않고 나갈까요?") },
+    if (discard) CafeAlertDialog(onDismissRequest = { discard = false }, title = { Text("변경한 메뉴를 저장하지 않고 나갈까요?") },
         text = { Text("이미 선택 완료한 메뉴는 그대로 유지돼요.") },
-        confirmButton = { TextButton(onClick = { discard = false; onBack() }) { Text("나가기") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("계속 선택하기") } })
+        confirmButton = { CafeDialogButton(onClick = { discard = false; onBack() }) { Text("나가기") } },
+        dismissButton = { CafeDialogButton(primary = false, onClick = { discard = false }) { Text("계속 선택하기") } })
 }
 
 private fun Long.groupWon(): String =
@@ -320,6 +323,6 @@ private fun GroupSelectionSummary(
 @Composable
 private fun GroupCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(selected = selected, onClick = onClick, label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper),
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper),
         shape = RoundedCornerShape(8.dp))
 }

@@ -88,9 +88,9 @@ fun Int.toWon(): String {
     return "${sb}원"
 }
 
-/** Keep the 48dp touch target while aligning the visible chevron near the safe left edge. */
+/** A simple chevron with its original 48dp touch target; tint may adapt to a photo. */
 @Composable
-fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true) {
+fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true, tint: Color = Walnut) {
     IconButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.size(48.dp).semantics { contentDescription = "뒤로 가기" }) {
         Canvas(Modifier.size(24.dp).offset(x = (-6).dp)) {
@@ -99,7 +99,8 @@ fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true) {
                 lineTo(size.width * .34f, size.height * .50f)
                 lineTo(size.width * .64f, size.height * .77f)
             }
-            drawPath(chevron, if (enabled) Espresso else Muted.copy(alpha = .5f),
+            val arrowColor = if (enabled) tint else (if (tint == Walnut) Muted else tint).copy(alpha = .5f)
+            drawPath(chevron, arrowColor,
                 style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round,
                     join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
@@ -115,7 +116,7 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () 
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = if (onBack == null) 16.dp else 0.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = if (onBack == null) 16.dp else 0.dp, end = 16.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) BackNavigationButton(onClick = onBack)
@@ -340,7 +341,7 @@ fun MenuThumbnail(
                     color = Color(0xFFEF4444),
                     start = Offset(0f, size.height),
                     end = Offset(size.width, 0f),
-                    strokeWidth = 4.dp.toPx(),
+                    strokeWidth = 1.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
@@ -394,13 +395,19 @@ private fun MenuPlaceholderCanvas(
 
 /** 공통 찜 버튼: 채워진 하트는 등록 상태, 빈 하트는 미등록 상태. */
 @Composable
-fun FavoriteButton(selected: Boolean, onToggle: () -> Unit, itemName: String, modifier: Modifier = Modifier) {
+fun FavoriteButton(
+    selected: Boolean,
+    onToggle: () -> Unit,
+    itemName: String,
+    modifier: Modifier = Modifier,
+    glyphModifier: Modifier = Modifier,
+) {
     val description = if (selected) "$itemName 찜 해제" else "$itemName 찜하기"
     IconButton(
         onClick = onToggle,
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        modifier = modifier.size(40.dp, 44.dp).semantics(mergeDescendants = true) { contentDescription = description },
     ) {
-        Canvas(Modifier.size(23.dp)) {
+        Canvas(glyphModifier.size(24.dp)) {
             val u = size.width / 24f
             val heart = Path().apply {
                 moveTo(12 * u, 21 * u)
@@ -411,7 +418,7 @@ fun FavoriteButton(selected: Boolean, onToggle: () -> Unit, itemName: String, mo
                 close()
             }
             if (selected) drawPath(heart, Walnut)
-            else drawPath(heart, Muted, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.7f * u))
+            else drawPath(heart, Walnut, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.7f * u))
         }
     }
 }
@@ -421,15 +428,15 @@ fun FavoriteButton(selected: Boolean, onToggle: () -> Unit, itemName: String, mo
 fun MenuAddIconButton(menuName: String, onClick: () -> Unit, inCart: Boolean = false) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).semantics {
+        modifier = Modifier.size(40.dp, 44.dp).semantics {
             contentDescription = if (inCart) "$menuName 장바구니에 담김, 메뉴 옵션 보기" else "$menuName 담기"
         },
     ) {
-        Canvas(Modifier.size(28.dp)) {
+        Canvas(Modifier.size(24.dp)) {
             val stroke = 1.5.dp.toPx()
             val radius = size.minDimension / 2 - stroke / 2
             val arm = size.width * 0.17f
-            drawCircle(if (inCart) Espresso else Paper, radius = radius)
+            drawCircle(if (inCart) Walnut else Paper, radius = radius)
             if (inCart) {
                 val check = Path().apply {
                     moveTo(size.width * .28f, size.height * .50f)
@@ -441,11 +448,11 @@ fun MenuAddIconButton(menuName: String, onClick: () -> Unit, inCart: Boolean = f
                     join = androidx.compose.ui.graphics.StrokeJoin.Round,
                 ))
             } else {
-                drawCircle(Espresso, radius = radius,
+                drawCircle(Walnut, radius = radius,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
-                drawLine(Espresso, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y),
+                drawLine(Walnut, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y),
                     strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(Espresso, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm),
+                drawLine(Walnut, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm),
                     strokeWidth = stroke, cap = StrokeCap.Round)
             }
         }

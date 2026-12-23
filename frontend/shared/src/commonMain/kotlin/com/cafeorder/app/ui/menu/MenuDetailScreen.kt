@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.menu
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -12,10 +13,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import com.cafeorder.app.model.*
-import com.cafeorder.app.ui.components.FavoriteButton
+import com.cafeorder.app.ui.components.MenuFavoriteButton
 import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.toWon
@@ -37,6 +44,13 @@ fun MenuDetailScreen(
     orderingBlockReason: String? = null,
     syncLoading: Boolean = false,
 ) {
+    val detailWindow = LocalMenuDetailWindow.current
+    val detailHost = LocalMenuDetailHost.current
+    val detailToken = remember { Any() }
+    DisposableEffect(detailWindow, detailHost, detailToken) {
+        if (detailHost != null) detailWindow?.show(detailHost, detailToken)
+        onDispose { detailWindow?.hide(detailToken) }
+    }
     var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
     var quantity by remember(menu.id) { mutableStateOf(1) }
     var error by remember(menu.id) { mutableStateOf(false) }
@@ -45,18 +59,20 @@ fun MenuDetailScreen(
     val shape = RoundedCornerShape(8.dp)
     val temperatures = availableTemperatures(menu)
     val total = (menu.price + options.extraPrice) * quantity
+    val soldOut = menu.availabilityLabel == "품절"
+    val showSoldOut = soldOut && !submitting
     Box(Modifier.fillMaxSize().background(Paper)) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BackNavigationButton(onClick = onBack, enabled = !submitting)
-            Spacer(Modifier.weight(1f))
-            FavoriteButton(isFavorite, onToggleFavorite, menu.name)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            MenuThumbnail(menu, Modifier.fillMaxWidth().height(200.dp))
-            Text(menu.name, style = MaterialTheme.typography.headlineSmall, color = Espresso)
-            Text(menu.description, style = MaterialTheme.typography.bodyMedium, color = Muted)
+        MenuDetailScroll(
+            menu = menu,
+            onBack = onBack,
+            backEnabled = !submitting,
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(menu.name, style = MaterialTheme.typography.headlineSmall, color = Espresso)
+                Text(menu.description, style = MaterialTheme.typography.bodyMedium, color = Muted)
+            }
             Text(menu.price.toWon(), style = MaterialTheme.typography.titleLarge, color = Espresso)
             menu.remainingStockLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Walnut) }
             if (temperatures.isNotEmpty()) {
@@ -64,9 +80,30 @@ fun MenuDetailScreen(
                 Text("온도", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     temperatures.forEach { temp ->
-                        FilterChip(enabled = !submitting, selected = options.temperature == temp, onClick = { options = options.copy(temperature = temp); error = false },
-                            label = { Text(temp.name) }, modifier = Modifier.weight(1f), shape = shape,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper))
+                        val selected = options.temperature == temp
+                        val hot = temp == DrinkTemperature.HOT
+                        val temperatureColor = if (hot) Color(0xFFA64E48) else Color(0xFF3B6C92)
+                        val temperatureBackground = if (hot) Color(0xFFF2D8D3) else Color(0xFFD7E6F0)
+                        FilterChip(
+                            enabled = !submitting,
+                            selected = selected,
+                            onClick = { options = options.copy(temperature = temp); error = false },
+                            label = {
+                                Text(
+                                    if (selected) "${temp.name} · 선택됨" else temp.name,
+                                    Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = shape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                labelColor = Muted,
+                                selectedContainerColor = temperatureBackground,
+                                selectedLabelColor = temperatureColor,
+                            ),
+                        )
                     }
                 }
             }
@@ -124,7 +161,7 @@ fun MenuDetailScreen(
                             onClick = { options = options.copy(fork = needed); error = false },
                             label = { Text(if (needed) "필요" else "불필요") },
                             modifier = Modifier.weight(1f), shape = shape,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper))
                     }
                 }
             }
@@ -140,27 +177,133 @@ fun MenuDetailScreen(
             Spacer(Modifier.height(8.dp))
         }
         HorizontalDivider(color = Hairline)
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (error && !submitting) Text(confirmFailureMessage() ?: "담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (!submitting && (!orderingEnabled || !menu.isAvailable)) Text(orderingBlockReason ?: menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted, style = MaterialTheme.typography.bodySmall)
-            else if (quantity > availableQuantity) Text(orderingBlockReason ?: "장바구니에 담을 수 있는 재고가 부족해요.", color = Muted, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = {
-                if (!submitting) {
-                    submitting = true
-                    error = false
-                    val selectedOptions = options
-                    val selectedQuantity = quantity
-                    scope.launch {
-                        try { if (!onConfirm(selectedOptions, selectedQuantity)) error = true }
-                        finally { submitting = false }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // Sold out is already communicated by the disabled action itself.
+            if (!showSoldOut) {
+                if (error && !submitting) Text(confirmFailureMessage() ?: "담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (!submitting && (!orderingEnabled || !menu.isAvailable)) Text(orderingBlockReason ?: menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                else if (quantity > availableQuantity) Text(orderingBlockReason ?: "장바구니에 담을 수 있는 재고가 부족해요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MenuFavoriteButton(isFavorite, onToggleFavorite, menu.name, enabled = !submitting)
+                Button(onClick = {
+                    if (!submitting) {
+                        submitting = true
+                        error = false
+                        val selectedOptions = options
+                        val selectedQuantity = quantity
+                        scope.launch {
+                            try { if (!onConfirm(selectedOptions, selectedQuantity)) error = true }
+                            finally { submitting = false }
+                        }
                     }
+                },
+                    enabled = !submitting && !soldOut && orderingEnabled && menu.isAvailable && quantity <= availableQuantity && validMenuOptions(menu, options),
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = shape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        when {
+                            submitting -> "담는 중…"
+                            showSoldOut -> "품절"
+                            else -> "${total.toWon()} 담기"
+                        },
+                        color = if (showSoldOut) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    )
                 }
-            },
-                enabled = !submitting && orderingEnabled && menu.isAvailable && quantity <= availableQuantity && validMenuOptions(menu, options), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = shape) {
-                Text(if (submitting) "담는 중…" else "${total.toWon()} 담기")
             }
         }
     }
         LoadingRingOverlay(syncLoading || submitting, Modifier.matchParentSize())
+    }
+}
+
+/** Edge-to-edge image above the padded options, with a slim, always available back control. */
+@Composable
+private fun MenuDetailScroll(
+    menu: MenuItem,
+    onBack: () -> Unit,
+    backEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val statusInset = LocalMenuDetailTopInset.current
+        val darkSystem = isSystemInDarkTheme()
+        val headerHeight = statusInset + 48.dp
+        val shadeHeight = statusInset + 64.dp
+        val heroHeight = (maxWidth * .75f).coerceAtMost(420.dp) + statusInset
+        val scrollState = rememberScrollState()
+        val photoThreshold = with(LocalDensity.current) {
+            (heroHeight - headerHeight).coerceAtLeast(0.dp).toPx()
+        }
+        val photoBehindHeader by remember(scrollState, photoThreshold) {
+            derivedStateOf { scrollState.value < photoThreshold }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
+            MenuDetailHero(menu, Modifier.fillMaxWidth().height(heroHeight))
+            Column(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                content = content,
+            )
+        }
+        // Keep the existing OS status icon contrast while allowing the image behind the status bar.
+        val lightPhotoHeader = statusInset > 0.dp && !darkSystem
+        if (photoBehindHeader) {
+            val gradient = if (lightPhotoHeader) {
+                val safeEnd = (statusInset.value / shadeHeight.value).coerceIn(0f, .9f)
+                Brush.verticalGradient(
+                    0f to Paper.copy(alpha = .66f),
+                    safeEnd to Paper.copy(alpha = .60f),
+                    ((statusInset + 24.dp).value / shadeHeight.value) to Paper.copy(alpha = .54f),
+                    1f to Color.Transparent,
+                )
+            } else {
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = .58f),
+                    .5f to Color.Black.copy(alpha = .46f),
+                    1f to Color.Transparent,
+                )
+            }
+            Box(
+                Modifier.align(Alignment.TopStart).fillMaxWidth().height(shadeHeight)
+                    .background(gradient),
+            )
+        } else {
+            Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(headerHeight).background(Paper))
+            if (statusInset > 0.dp && darkSystem) {
+                Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(statusInset).background(Espresso))
+            }
+        }
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().height(headerHeight).padding(top = statusInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackNavigationButton(onClick = onBack, enabled = backEnabled,
+                tint = if (photoBehindHeader && !lightPhotoHeader) Color.White else Espresso)
+        }
+    }
+}
+
+/** Full-bleed detail image using the shared image/fallback renderer without the sold-out photo overlay. */
+@Composable
+private fun MenuDetailHero(menu: MenuItem, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        // Overscan the shared thumbnail's small rounded corners and clip at the screen edges.
+        val bleed = 8.dp
+        MenuThumbnail(
+            menu,
+            Modifier.requiredSize(maxWidth + bleed * 2, maxHeight + bleed * 2),
+            markSoldOut = false,
+        )
     }
 }

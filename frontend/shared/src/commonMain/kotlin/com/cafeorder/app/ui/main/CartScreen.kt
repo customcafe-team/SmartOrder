@@ -5,6 +5,8 @@ import com.cafeorder.app.ui.components.HaruImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,9 +89,12 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                     items(state.cart, key = { it.key }) { item ->
                         CartMenuRow(
                             item = item,
-                            storeLabel = if (state.checkoutBranch == null) state.branches.firstOrNull { it.id == item.menu.storeId }?.name else null,
+                            storeLabel = null,
                             removeEligible = !loading && state.cartEditEligible,
-                            addEligible = !loading && state.cartAddEligible(item.menu) && item.quantity < MAX_CART_QUANTITY,
+                            addEligible = !loading && item.serverDataValid && item.cartStoreBlock == null &&
+                                state.cartAddEligible(item.menu) && item.quantity < MAX_CART_QUANTITY,
+                            exclusiveNotice = state.cartExclusiveNotice(item),
+                            orderIssue = if (!loading) state.cartItemOrderProblem(item) else null,
                             busy = state.cartBusy,
                             onRemove = {
                                 if (!state.cartBusy) {
@@ -102,18 +107,22 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                         )
                     }
                 }
-                if (!loading && !state.cartOrderEligible) Text("현재 주문할 수 없는 상품이 있어요. 매장과 메뉴 상태를 확인해 주세요.", Modifier.padding(horizontal = 20.dp), color = Muted)
-                if (state.cartOrderEligible && state.checkoutBranch == null) Text("한 번에 한 매장의 메뉴만 주문할 수 있어요. 다른 매장의 메뉴를 장바구니에서 빼 주세요.", Modifier.padding(horizontal = 20.dp), color = Muted)
+                if (!loading && !state.cartOrderEligible) {
+                    Text("주문 불가 메뉴가 포함되었습니다.",
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center)
+                }
                 val checkoutEligible = !loading && state.cartOrderEligible && state.checkoutBranch != null
                 Button(
                     enabled = checkoutEligible && !state.cartBusy,
                     onClick = { if (!state.cartBusy) onCheckout() },
-                    modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 50.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp).heightIn(min = 50.dp),
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Espresso,
+                        containerColor = Walnut,
                         contentColor = Paper,
-                        disabledContainerColor = if (checkoutEligible && state.cartMutating) Espresso else Espresso.copy(alpha = .12f),
+                        disabledContainerColor = if (checkoutEligible && state.cartMutating) Walnut else Espresso.copy(alpha = .12f),
                         disabledContentColor = if (checkoutEligible && state.cartMutating) Paper else Espresso.copy(alpha = .38f),
                     ),
                 ) { Text(if (state.canUseMemberFeatures) "${state.cartTotal.toWon()} 주문하기" else "로그인하고 주문하기") }
@@ -125,12 +134,12 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
         }
     }
     pendingDelete?.let { item ->
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("메뉴를 삭제하시겠어요?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.menu.name, fontWeight = FontWeight.SemiBold)
+                    Text(item.menu.name, fontWeight = FontWeight.SemiBold, color = Espresso)
                     if (item.serverDataValid && item.options.label.isNotBlank()) {
                         Text(item.options.label, color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -138,16 +147,17 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(
+                CafeDialogButton(
+                    destructive = true,
                     enabled = state.canEditCart && !loading,
                     onClick = {
                         pendingDelete = null
                         scope.launch { state.deleteConfiguredFromCartSynced(item) }
                     },
-                ) { Text("삭제", color = if (state.canEditCart && !loading) MaterialTheme.colorScheme.error else Muted) }
+                ) { Text("삭제") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("취소") }
+                CafeDialogButton(primary = false, onClick = { pendingDelete = null }) { Text("취소") }
             },
         )
     }
@@ -164,6 +174,8 @@ internal fun CartMenuRow(
     onRemove: () -> Unit,
     onAdd: () -> Unit,
     onDelete: () -> Unit,
+    exclusiveNotice: String? = null,
+    orderIssue: String? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -215,13 +227,17 @@ internal fun CartMenuRow(
             } else if (item.options.label.isNotBlank()) {
                 Text(item.options.label, style = MaterialTheme.typography.bodySmall, color = Muted)
             }
-            item.menu.availabilityLabel?.let {
+            item.menu.availabilityLabel?.takeIf { orderIssue == null }?.let {
                 Text(it, color = if (it == "품절") MaterialTheme.colorScheme.error else Muted, style = MaterialTheme.typography.bodySmall)
             }
-            item.menu.remainingStockLabel?.let {
+            item.menu.remainingStockLabel?.takeIf { orderIssue == null && item.cartStoreBlock == null }?.let {
                 Text(it, color = Walnut, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+    listOfNotNull(exclusiveNotice, orderIssue).distinct().forEach { message ->
+        Text(message, Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
     HorizontalDivider(color = Hairline)
 }
@@ -243,7 +259,7 @@ private fun CartQuantityButton(
         Canvas(Modifier.size(25.dp)) {
             val stroke = 1.4.dp.toPx()
             val radius = size.minDimension / 2 - stroke / 2
-            val ink = if (eligible) Espresso else Espresso.copy(alpha = .35f)
+            val ink = if (eligible) Walnut else Walnut.copy(alpha = .35f)
             if (increase) drawCircle(ink, radius = radius)
             else {
                 drawCircle(Paper, radius = radius)
@@ -276,7 +292,7 @@ private fun CartTrashButton(
     ) {
         Canvas(Modifier.size(20.dp)) {
             val u = size.width / 24f
-            val ink = if (eligible) Muted else Muted.copy(alpha = .35f)
+            val ink = if (eligible) Walnut else Walnut.copy(alpha = .35f)
             val stroke = Stroke(width = 1.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
             val bucket = Path().apply {
                 moveTo(6f*u, 7f*u)

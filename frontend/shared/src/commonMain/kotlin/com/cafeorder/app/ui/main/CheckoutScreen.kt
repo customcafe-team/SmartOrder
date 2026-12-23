@@ -1,15 +1,27 @@
 package com.cafeorder.app.ui.main
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.model.CheckoutDraft
@@ -18,6 +30,7 @@ import com.cafeorder.app.model.OrderServiceType
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.toWon
 import com.cafeorder.app.ui.components.LoadingRingOverlay
+import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.theme.*
 
 @Composable
@@ -31,54 +44,145 @@ fun CheckoutScreen(
     val branch = state.checkoutBranch
     val ready = state.canOrderCart && branch != null && draft.serviceType != null
     Box(Modifier.fillMaxSize().imePadding()) {
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("주문하기", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("주문 매장", style = MaterialTheme.typography.titleMedium)
-            Text(branch?.name ?: "주문 매장을 확인해 주세요.")
-            branch?.let { Text(it.address, color = Muted, style = MaterialTheme.typography.bodySmall) }
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("주문하기", onBack)
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("주문 매장", color = Walnut, style = MaterialTheme.typography.labelMedium)
+                    Text(branch?.name ?: "주문 매장을 확인해 주세요.",
+                        style = MaterialTheme.typography.titleMedium)
+                    branch?.address?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("이용 방법", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrderServiceType.entries.forEach { type ->
+                            val selected = draft.serviceType == type
+                            val shape = RoundedCornerShape(10.dp)
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 36.dp).clip(shape)
+                                    .background(if (selected) Cream else Paper)
+                                    .border(if (selected) 1.5.dp else 1.dp,
+                                        if (selected) Walnut else Hairline, shape)
+                                    .selectable(selected = selected, role = Role.RadioButton,
+                                        onClick = { onDraftChange(draft.copy(serviceType = type)) })
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(type.label, style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) Walnut else Muted)
+                            }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("주문 메뉴", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("${state.cartCount}개", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    }
+                    CheckoutMenuSummary(state)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("요청사항", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = draft.request,
+                        onValueChange = {
+                            if (it.length <= MAX_ORDER_REQUEST_LENGTH) onDraftChange(draft.copy(request = it))
+                        },
+                        modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        placeholder = { Text("매장에 전달할 요청사항 (선택)", style = MaterialTheme.typography.bodyMedium) },
+                        supportingText = {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Text("${draft.request.length}/$MAX_ORDER_REQUEST_LENGTH")
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = Hairline, focusedBorderColor = Walnut,
+                            unfocusedPlaceholderColor = Muted, focusedPlaceholderColor = Muted,
+                        ),
+                    )
+                }
+
+            }
             HorizontalDivider(color = Hairline)
-            Text("이용 방법", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OrderServiceType.entries.forEach { type ->
-                    FilterChip(selected = draft.serviceType == type,
-                        onClick = { onDraftChange(draft.copy(serviceType = type)) },
-                        label = { Text(type.label) }, modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper))
+            Column(
+                Modifier.fillMaxWidth().background(Paper).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!state.canOrderCart || branch == null) {
+                    Text("장바구니와 매장 상태를 다시 확인해 주세요.", color = Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("총 주문 금액",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Muted)
+                    Text(state.cartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
+                }
+                Button(
+                    onClick = onPayment, enabled = ready,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("결제하기",
+                        style = MaterialTheme.typography.labelLarge)
                 }
             }
-            HorizontalDivider(color = Hairline)
-            Text("주문 메뉴", style = MaterialTheme.typography.titleMedium)
-            OrderSummary(state)
-            HorizontalDivider(color = Hairline)
-            Text("요청사항", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(value = draft.request,
-                onValueChange = { if (it.length <= MAX_ORDER_REQUEST_LENGTH) onDraftChange(draft.copy(request = it)) },
-                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-                placeholder = { Text("매장에 전달할 요청사항 (선택)") },
-                supportingText = { Text("${draft.request.length}/$MAX_ORDER_REQUEST_LENGTH") },
-                shape = RoundedCornerShape(8.dp))
-            HorizontalDivider(color = Hairline)
-            Text("결제 방식", style = MaterialTheme.typography.titleMedium)
-            Text(if (state.testOrdersEnabled) "개발용 테스트 주문 · 실제 결제 없음"
-                else "앱 선결제 · 현장 결제 불가 (연동 준비 중)", color = Muted)
         }
-        HorizontalDivider(color = Hairline)
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.canOrderCart || branch == null) Text("장바구니와 매장 상태를 다시 확인해 주세요.", color = Muted)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (state.testOrdersEnabled) "테스트 주문 금액" else "총 결제 금액", Modifier.weight(1f))
-                Text(state.cartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
-            }
-            Button(onClick = onPayment, enabled = ready,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(8.dp)) {
-                Text(if (state.testOrdersEnabled) "${state.cartTotal.toWon()} 테스트 주문" else "${state.cartTotal.toWon()} 결제하기")
-            }
-        }
-    }
         LoadingRingOverlay(state.hasRemoteCart && !state.cartReady && state.cartError == null, Modifier.matchParentSize())
+    }
+}
+
+/** A read-only compact review: no cart mutations or independent price calculations. */
+@Composable
+private fun CheckoutMenuSummary(state: AppState) {
+    var expanded by remember(state.cart.map { it.key }) { mutableStateOf(false) }
+    val visibleItems = if (expanded) state.cart.toList() else state.cart.take(3)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        visibleItems.forEachIndexed { index, item ->
+            if (index > 0) HorizontalDivider(color = Hairline)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MenuThumbnail(item.menu, Modifier.size(54.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(item.menu.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        listOf(item.options.label.takeIf { item.serverDataValid && it.isNotBlank() },
+                            item.quantity.takeIf { item.serverDataValid }?.let { "${it}개" })
+                            .filterNotNull().joinToString(" · ").ifBlank { "메뉴 정보 확인 필요" },
+                        color = Muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(if (item.serverDataValid) item.lineTotal.toWon() else "가격 확인 필요",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (state.cart.size > 3) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally).heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (expanded) "△ 접기" else "▽ 전체보기",
+                    color = Walnut, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 

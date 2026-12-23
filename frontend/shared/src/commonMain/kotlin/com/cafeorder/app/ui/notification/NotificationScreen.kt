@@ -60,15 +60,17 @@ fun NotificationScreen(
         backgroundLoading = writing) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 0.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (inbox is NotificationInbox.Ready && onSetUnreadOnly != null) {
                     FilterChip(selected = !unreadOnly, onClick = { onSetUnreadOnly(false) },
-                        label = { Text("전체") }, modifier = Modifier.heightIn(min = 38.dp))
+                        label = { Text("전체") }, modifier = Modifier.heightIn(min = 38.dp),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper))
                     Spacer(Modifier.width(6.dp))
                     FilterChip(selected = unreadOnly, onClick = { onSetUnreadOnly(true) },
-                        label = { Text("안 읽음 ${inbox.unreadCount}") }, modifier = Modifier.heightIn(min = 38.dp))
+                        label = { Text("안 읽음 ${inbox.unreadCount}") }, modifier = Modifier.heightIn(min = 38.dp),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper))
                 }
                 Spacer(Modifier.weight(1f))
                 if (inbox is NotificationInbox.Ready && inbox.unreadCount > 0 && onReadAll != null)

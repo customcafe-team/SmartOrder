@@ -117,7 +117,7 @@ fun BranchSelectScreen(
     RefreshableContent(loading, ::refresh, Modifier.fillMaxSize().background(Paper).imePadding(),
         backgroundLoading = state.favoritesBusy) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(start = if (onBack == null && !searching) 16.dp else 0.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            Row(Modifier.fillMaxWidth().padding(start = if (onBack == null && !searching) 16.dp else 0.dp, end = 8.dp, top = 0.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null || searching) {
                     BackNavigationButton(onClick = { if (searching) closeSearch() else onBack?.invoke() })
@@ -132,7 +132,7 @@ fun BranchSelectScreen(
                             .semantics { contentDescription = "매장 이름 또는 주소 검색" },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Espresso),
                         singleLine = true,
-                        cursorBrush = SolidColor(Espresso),
+                        cursorBrush = SolidColor(Walnut),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { finishSearch() }),
                         decorationBox = { inner ->
@@ -153,8 +153,8 @@ fun BranchSelectScreen(
                     }, modifier = Modifier.size(44.dp).semantics { contentDescription = "매장 검색" }) {
                         Canvas(Modifier.size(21.dp)) {
                             val u = size.width / 24f
-                            drawCircle(Espresso, 6.5f*u, Offset(10*u, 10*u), style = Stroke(1.7f*u))
-                            drawLine(Espresso, Offset(15*u, 15*u), Offset(21*u, 21*u), 1.7f*u, StrokeCap.Round)
+                            drawCircle(Walnut, 6.5f*u, Offset(10*u, 10*u), style = Stroke(1.7f*u))
+                            drawLine(Walnut, Offset(15*u, 15*u), Offset(21*u, 21*u), 1.7f*u, StrokeCap.Round)
                         }
                     }
                 }
@@ -170,7 +170,7 @@ fun BranchSelectScreen(
                             cubicTo(23*u, 12*u, 16*u, 17*u, 12*u, 21*u)
                             close()
                         }
-                        drawPath(heart, Espresso, style = Stroke(1.7f*u))
+                        drawPath(heart, Walnut, style = Stroke(1.7f*u))
                     }
                 }
             }
@@ -284,7 +284,7 @@ private fun StoreListHint(text: String) {
 private fun StoreTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) Espresso else Muted,
+            color = if (selected) Walnut else Muted,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) Walnut else Hairline))
     }

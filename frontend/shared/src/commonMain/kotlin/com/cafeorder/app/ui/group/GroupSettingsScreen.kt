@@ -24,6 +24,8 @@ import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.PageMotion
 import com.cafeorder.app.ui.components.PageMotionDirection
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -332,11 +334,9 @@ fun GroupSettingsScreen(
         val permissionAction = GroupManagementAction.OrderPermission(
             managedMember.userId, !managedMember.canStartOrder)
         val delegateAction = GroupManagementAction.Delegate(managedMember.userId)
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { managedMemberId = null },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = Paper,
-            title = { Text(managedMember.displayName(), style = MaterialTheme.typography.titleMedium) },
+            title = { Text(managedMember.displayName()) },
             text = {
                 Column {
                     val canChangePermission = !busy && controller.writeError == null &&
@@ -358,7 +358,7 @@ fun GroupSettingsScreen(
                             style = MaterialTheme.typography.bodyLarge, color = Espresso)
                         Checkbox(checked = managedMember.canStartOrder, onCheckedChange = null,
                             enabled = canChangePermission,
-                            colors = CheckboxDefaults.colors(checkedColor = Espresso,
+                            colors = CheckboxDefaults.colors(checkedColor = Walnut,
                                 checkmarkColor = Paper, uncheckedColor = Muted))
                     }
                     HorizontalDivider(color = Hairline.copy(alpha = .65f))
@@ -376,27 +376,26 @@ fun GroupSettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { managedMemberId = null }) { Text("닫기") } },
+            confirmButton = { CafeDialogButton(onClick = { managedMemberId = null }) { Text("닫기") } },
         )
     }
     confirmation?.let { request ->
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { if (!busy) confirmation = null },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = Paper,
             title = { Text(request.title) },
             text = { Text(request.message) },
             confirmButton = {
-                TextButton(
+                CafeDialogButton(
+                    destructive = request.destructive,
                     enabled = !busy && group != null && request.action.allowed(group, owner),
                     onClick = {
                         confirmation = null
                         if (request.action is GroupManagementAction.OrderPermission) managedMemberId = null
                         submit(request.action, request.exits)
                     },
-                ) { Text(request.button, color = if (request.destructive) MaterialTheme.colorScheme.error else Espresso) }
+                ) { Text(request.button) }
             },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("취소") } },
+            dismissButton = { CafeDialogButton(primary = false, onClick = { confirmation = null }) { Text("취소") } },
         )
     }
 }

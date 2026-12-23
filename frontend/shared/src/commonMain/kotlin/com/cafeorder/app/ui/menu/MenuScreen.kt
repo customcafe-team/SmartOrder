@@ -3,8 +3,9 @@ package com.cafeorder.app.ui.menu
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import com.cafeorder.app.ui.components.FavoriteButton
 import com.cafeorder.app.model.MenuItem
+import com.cafeorder.app.ui.components.FavoriteMenuThumbnail
+import com.cafeorder.app.ui.components.FavoriteListHeartButton
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.MenuAddIconButton
 import com.cafeorder.app.ui.components.RefreshableContent
@@ -49,8 +50,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.cafeorder.app.AppState
@@ -133,7 +138,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp).heightIn(min = 44.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BranchDropdown(state, onChangeBranch, Modifier.weight(1f))
@@ -158,7 +163,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                     Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
                 }
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(state.categories, key = { it.id }) { c ->
@@ -167,14 +172,13 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                             onClick = { state.selectedCategoryId = c.id },
                             label = { Text(c.name) },
                             shape = RoundedCornerShape(6.dp),
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Espresso, selectedLabelColor = Paper),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Walnut, selectedLabelColor = Paper),
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 8.dp),
                 ) {
                     if (state.isLoadingMenus) {
                         // The shared centered loading ring is the only loading indicator.
@@ -198,7 +202,6 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                                     if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
                                     else onLoginRequired()
                                 },
-                                onAction = { state.menuDetail = menu },
                                 onOpenDetails = { state.menuDetail = menu },
                             )
                         }
@@ -272,9 +275,17 @@ fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp)) {
                         if (results.isEmpty()) item { Text("검색 결과가 없어요.", Modifier.padding(vertical = 20.dp), color = Muted) }
                         items(results, key = { it.id }) { menu ->
-                            CustomerMenuRow(menu, state.isMenuFavorite(menu.id), state.isMenuInCart(menu.id), state.canAddMenu(menu),
-                                onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
-                                onAction = { detailId = menu.id }, onOpenDetails = { detailId = menu.id })
+                            CustomerMenuRow(
+                                menu = menu,
+                                isFavorite = state.isMenuFavorite(menu.id),
+                                inCart = state.isMenuInCart(menu.id),
+                                orderingEnabled = state.canAddMenu(menu),
+                                onToggleFavorite = {
+                                    if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id)
+                                    else onLoginRequired()
+                                },
+                                onOpenDetails = { detailId = menu.id },
+                            )
                         }
                     }
                 }
@@ -299,7 +310,7 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
                     .semantics { contentDescription = "메뉴 검색" },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Espresso),
                 singleLine = true,
-                cursorBrush = SolidColor(Espresso),
+                cursorBrush = SolidColor(Walnut),
                 decorationBox = { innerTextField ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
@@ -315,13 +326,9 @@ private fun MenuSearchLine(query: String, onQueryChange: (String) -> Unit, modif
             )
             IconButton(
                 onClick = { focusRequester.requestFocus(); keyboard?.show() },
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "검색 입력" },
+                modifier = Modifier.size(40.dp, 44.dp).semantics { contentDescription = "검색 입력" },
             ) {
-                Canvas(Modifier.size(21.dp)) {
-                    val u = size.width / 24f
-                    drawCircle(Espresso, radius = 4.5f*u, center = Offset(10*u, 10*u), style = Stroke(1.7f*u))
-                    drawLine(Espresso, Offset(15*u, 15*u), Offset(21*u, 21*u), 1.7f*u, StrokeCap.Round)
-                }
+                SearchGlyph(Modifier.offset(x = 4.dp))
             }
         }
         HorizontalDivider(color = Hairline)
@@ -351,40 +358,53 @@ private fun BranchDropdown(state: AppState, onChangeBranch: () -> Unit, modifier
 
 @Composable
 private fun SearchIconButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "메뉴 검색" }) {
-        Canvas(Modifier.size(24.dp)) {
-            val u = size.width / 24f
-            drawCircle(Espresso, radius = 5f*u, center = Offset(10*u, 10*u), style = Stroke(1.65f*u))
-            drawLine(Espresso, Offset(14*u, 14*u), Offset(21*u, 21*u), 1.65f*u, StrokeCap.Round)
-        }
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp, 44.dp).semantics { contentDescription = "메뉴 검색" }) {
+        SearchGlyph(Modifier.offset(x = 4.dp))
+    }
+}
+
+@Composable
+private fun SearchGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(24.dp)) {
+        val u = size.width / 24f
+        drawCircle(Walnut, radius = 6.5f*u, center = Offset(9.5f*u, 9.5f*u), style = Stroke(1.65f*u))
+        drawLine(Walnut, Offset(14.3f*u, 14.3f*u), Offset(21*u, 21*u), 1.65f*u, StrokeCap.Round)
     }
 }
 
 @Composable
 private fun CartIconButton(count: Int, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(48.dp).semantics(mergeDescendants = true) {
-            contentDescription = "장바구니, ${count}개 상품"
-        },
+    // Material IconButton clips content to its round shape. The badge must
+    // remain inside a rectangular tap target, with no clipping at the corners.
+    Box(
+        Modifier.size(40.dp, 44.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "장바구니, ${count}개 상품"
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(24.dp)) {
-                val u = size.width / 24f
-                val stroke = Stroke(width = 1.65f*u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val cart = Path().apply {
-                    moveTo(2*u, 3*u); lineTo(5*u, 3*u); lineTo(8*u, 15*u)
-                    lineTo(19*u, 15*u); lineTo(22*u, 6*u); lineTo(5.8f*u, 6*u)
-                }
-                drawPath(cart, Espresso, style = stroke)
-                drawCircle(Espresso, radius = 1.35f*u, center = Offset(9*u, 20*u), style = stroke)
-                drawCircle(Espresso, radius = 1.35f*u, center = Offset(18*u, 20*u), style = stroke)
+        // The badge never shifts the cart glyph: align the 24dp glyphs in one row.
+        Canvas(Modifier.size(24.dp)) {
+            val u = size.width / 24f
+            val stroke = Stroke(width = 1.65f*u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val cart = Path().apply {
+                moveTo(2*u, 3*u); lineTo(5*u, 3*u); lineTo(8*u, 15*u)
+                lineTo(19*u, 15*u); lineTo(22*u, 6*u); lineTo(5.8f*u, 6*u)
             }
-            if (count > 0) {
-                Badge(
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp),
-                    containerColor = Espresso, contentColor = Paper,
-                ) { Text(if (count > 99) "99+" else count.toString()) }
+            drawPath(cart, Walnut, style = stroke)
+            drawCircle(Walnut, radius = 1.35f*u, center = Offset(9*u, 19.65f*u), style = stroke)
+            drawCircle(Walnut, radius = 1.35f*u, center = Offset(18*u, 19.65f*u), style = stroke)
+        }
+        if (count > 0) {
+            Badge(
+                // Keep the badge overlapping the top-right of the cart, but
+                // entirely inside the unclipped rectangular hit target.
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 2.dp),
+                containerColor = Walnut, contentColor = Paper,
+            ) {
+                Text(if (count > 99) "99+" else count.toString(),
+                    fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
             }
         }
     }
@@ -439,30 +459,38 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .size(if (isSelected) 7.dp else 5.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Espresso else Paper.copy(alpha = 0.7f)),
+                        .background(if (isSelected) Walnut else Paper.copy(alpha = 0.7f)),
                 )
             }
         }
     }
 }
 @Composable
-private fun CustomerMenuRow(
+internal fun CustomerMenuRow(
     menu: MenuItem,
     isFavorite: Boolean,
     inCart: Boolean,
     orderingEnabled: Boolean,
     onToggleFavorite: () -> Unit,
-    onAction: () -> Unit,
-    onOpenDetails: () -> Unit,
+    onOpenDetails: (() -> Unit)?,
+    favoriteList: Boolean = false,
+    unavailableLabel: String? = null,
+    currentStoreName: String? = null,
 ) {
+    val detailClick = if (onOpenDetails != null) Modifier.clickable(onClick = onOpenDetails) else Modifier
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().then(detailClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        MenuThumbnail(menu, Modifier.size(76.dp).clickable(onClick = onOpenDetails))
+        if (favoriteList) {
+            MenuThumbnail(menu, Modifier.size(76.dp))
+        } else {
+            FavoriteMenuThumbnail(menu, Modifier.size(76.dp),
+                isFavorite = isFavorite, onToggleFavorite = onToggleFavorite)
+        }
         Column(
-            modifier = Modifier.weight(1f).clickable(onClick = onOpenDetails),
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(menu.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = Espresso)
@@ -471,19 +499,26 @@ private fun CustomerMenuRow(
                 Text(it, style = MaterialTheme.typography.labelSmall, color = Walnut)
             }
             if (!orderingEnabled) {
+                val status = unavailableLabel ?: menu.availabilityLabel ?: "주문 불가"
                 Text(
-                    menu.availabilityLabel ?: "주문 불가",
-                    color = if (menu.availabilityLabel == "품절") MaterialTheme.colorScheme.error else Muted,
+                    buildAnnotatedString {
+                        append(status)
+                        if (favoriteList && status == "품절" && !currentStoreName.isNullOrBlank()) {
+                            withStyle(SpanStyle(color = Muted)) {
+                                append(" (현재 매장 : $currentStoreName)")
+                            }
+                        }
+                    },
+                    color = if (status == "품절") MaterialTheme.colorScheme.error else Muted,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
         }
-        FavoriteButton(isFavorite, onToggleFavorite, menu.name, Modifier.size(48.dp))
-        if (orderingEnabled || inCart) {
-            MenuAddIconButton(menu.name, onAction, inCart = inCart)
-        } else {
-            // Keep row alignment without showing an active add button.
-            Spacer(Modifier.width(48.dp))
+        if (favoriteList) {
+            // A favorite can always be removed, even if the menu is sold out or not sold here.
+            FavoriteListHeartButton(menu.name, onToggleFavorite)
+        } else if ((orderingEnabled || inCart) && onOpenDetails != null) {
+            MenuAddIconButton(menu.name, onOpenDetails, inCart = inCart)
         }
     }
     HorizontalDivider(color = Hairline)

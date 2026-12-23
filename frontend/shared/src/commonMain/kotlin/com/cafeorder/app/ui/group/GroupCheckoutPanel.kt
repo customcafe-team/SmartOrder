@@ -17,6 +17,8 @@ import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.toWon
 import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.components.PageLoadingRing
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -183,9 +185,8 @@ internal fun GroupCheckoutPanel(
     val action = confirmation
     val captured = reviewedForAction
     if (action != null && captured != null) {
-        AlertDialog(
+        CafeAlertDialog(
             onDismissRequest = { if (!submitting && !room.writing) confirmation = null },
-            shape = RoundedCornerShape(22.dp), containerColor = Paper,
             title = { Text(when (action) {
                 CheckoutAction.CONFIRM -> "그룹 주문을 확정할까요?"
                 CheckoutAction.CONVERT -> "개인 주문으로 전환할까요?"
@@ -197,12 +198,12 @@ internal fun GroupCheckoutPanel(
                 CheckoutAction.CANCEL -> "그룹은 유지하고 이번 주문 회차만 종료해요."
             }) },
             confirmButton = {
-                TextButton(enabled = enabled && !submitting && when (action) {
+                CafeDialogButton(destructive = action == CheckoutAction.CANCEL, enabled = enabled && !submitting && when (action) {
                     CheckoutAction.CONFIRM -> state.testOrdersEnabled && captured.canConfirm
                     CheckoutAction.CONVERT -> state.canEditCart && !state.testOrderBusy && captured.canConvert
                     CheckoutAction.CANCEL -> session?.canCancel == true
                 }, onClick = {
-                    if (!room.beginCheckoutAction()) return@TextButton
+                    if (!room.beginCheckoutAction()) return@CafeDialogButton
                     submitting = true
                     scope.launch {
                         try {
@@ -226,7 +227,7 @@ internal fun GroupCheckoutPanel(
                 }) { Text(if (submitting || room.writing) "처리 중" else "확인") }
             },
             dismissButton = {
-                TextButton(enabled = !submitting && !room.writing, onClick = { confirmation = null }) { Text("취소") }
+                CafeDialogButton(primary = false, enabled = !submitting && !room.writing, onClick = { confirmation = null }) { Text("취소") }
             },
         )
     }

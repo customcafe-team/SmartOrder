@@ -28,6 +28,8 @@ data class MenuItem(
     val saleStatus: MenuSaleStatus = MenuSaleStatus.AVAILABLE,
     val stockQuantity: Int? = null,
     val catalogActive: Boolean = true,
+    // Null is an explicitly common catalog; a non-null id is the only permitted store.
+    val exclusiveStoreId: String? = null,
 ) {
     val visibleInCatalog: Boolean
         get() = catalogActive && saleStatus != MenuSaleStatus.STOPPED
