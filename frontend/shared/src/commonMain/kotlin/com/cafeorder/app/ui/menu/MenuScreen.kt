@@ -8,6 +8,7 @@ import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.MenuAddIconButton
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.toWon
 
 import com.cafeorder.app.ui.components.HaruAsset
@@ -18,6 +19,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,7 +82,9 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The banner has a known height; the rest of this screen remains a fixed header
         // plus a list. Consume upward drags even when the list is too short to scroll.
-        val bannerHeight = maxWidth / 2.9f + 14.dp
+        // Header spacing is fixed on the header itself; the collapsing region
+        // measures only the banner image, with no extra expandable top gap.
+        val bannerHeight = maxWidth / 2.9f
         val density = LocalDensity.current
         val bannerHeightPx = with(density) { bannerHeight.toPx() }
         val bannerScroll = remember(state, bannerHeightPx) {
@@ -125,6 +129,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
             onRefresh = ::refresh,
             modifier = Modifier.fillMaxSize(),
             contentScrollConnection = bannerScroll,
+            backgroundLoading = state.favoritesBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -141,17 +146,15 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                         // Measure the banner at full size and reveal it from the bottom,
                         // rather than squashing the image while its visible height changes.
                         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true).height(bannerHeight)) {
-                            SeasonalBannerCarousel(Modifier.fillMaxWidth().padding(top = 14.dp))
+                            SeasonalBannerCarousel(Modifier.fillMaxWidth())
                         }
                     }
                 }
 
-                if (state.isLoadingBranches) {
-                    Text("매장을 불러오는 중이에요.", Modifier.padding(horizontal = 20.dp), color = Muted)
-                } else if (state.branchLoadError != null) {
+                if (!state.isLoadingBranches && state.branchLoadError != null) {
                     Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = 20.dp), color = Muted)
                     TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
-                } else if (state.selectedBranch?.isOpen == false) {
+                } else if (!state.isLoadingBranches && state.selectedBranch?.isOpen == false) {
                     Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
                 }
                 LazyRow(
@@ -174,7 +177,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 ) {
                     if (state.isLoadingMenus) {
-                        item(key = "menu-loading") { Text("메뉴를 불러오는 중이에요.", color = Muted) }
+                        // The shared centered loading ring is the only loading indicator.
                     } else if (state.menuLoadError != null) {
                         item(key = "menu-error") {
                             Column {
@@ -214,9 +217,24 @@ fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit
     var detailId by remember { mutableStateOf<String?>(null) }
     val detail = state.menus.firstOrNull { it.id == detailId }
     val scope = rememberCoroutineScope()
+    var refreshing by remember(state) { mutableStateOf(false) }
+    val loading = refreshing || state.isLoadingMenus || state.isLoadingBranches ||
+        (state.cartBusy && !state.cartMutating)
+    fun refresh() {
+        if (loading || state.cartBusy) return
+        refreshing = true
+        scope.launch {
+            try {
+                state.loadBranches()
+                state.loadMenus()
+                if (state.canUseMemberFeatures) state.refreshCart()
+            } finally { refreshing = false }
+        }
+    }
     if (detail != null) {
         MenuDetailScreen(
             menu = detail, isFavorite = state.isMenuFavorite(detail.id),
+            syncLoading = state.favoritesBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null),
             onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(detail.id) else onLoginRequired() },
             onBack = { detailId = null }, orderingEnabled = state.canAddMenu(detail) &&
                 (detail.storeId == null || detail.storeId == state.selectedBranch?.id),
@@ -230,36 +248,38 @@ fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit
         )
         return
     }
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp).semantics { contentDescription = "뒤로 가기" }) {
-                Text("‹", fontSize = 28.sp, color = Espresso)
+    RefreshableContent(loading, ::refresh, Modifier.fillMaxSize().background(Paper),
+        backgroundLoading = state.favoritesBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackNavigationButton(onClick = onBack)
+                MenuSearchLine(query, { state.menuQuery = it }, Modifier.weight(1f))
+                CartIconButton(state.cartCount, onOpenCart)
             }
-            MenuSearchLine(query, { state.menuQuery = it }, Modifier.weight(1f))
-            CartIconButton(state.cartCount, onOpenCart)
-        }
-        state.selectedBranch?.let { branch ->
-            Text(branch.name, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelMedium, color = Muted)
-        }
-        when {
-            state.isLoadingMenus -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.menuLoadError != null -> Column(Modifier.padding(20.dp)) {
-                Text(state.menuLoadError.orEmpty(), color = Muted)
-                TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+            state.selectedBranch?.let { branch ->
+                Text(branch.name, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium, color = Muted)
             }
-            query.isNotBlank() -> {
-                val results = state.searchMenus(query)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp)) {
-                    if (results.isEmpty()) item { Text("검색 결과가 없어요.", Modifier.padding(vertical = 20.dp), color = Muted) }
-                    items(results, key = { it.id }) { menu ->
-                        CustomerMenuRow(menu, state.isMenuFavorite(menu.id), state.isMenuInCart(menu.id), state.canAddMenu(menu),
-                            onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
-                            onAction = { detailId = menu.id }, onOpenDetails = { detailId = menu.id })
+            when {
+                state.isLoadingMenus && state.menus.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center) { PageLoadingRing() }
+                state.menuLoadError != null -> Column(Modifier.padding(20.dp)) {
+                    Text(state.menuLoadError.orEmpty(), color = Muted)
+                    TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
+                }
+                query.isNotBlank() -> {
+                    val results = state.searchMenus(query)
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                        if (results.isEmpty()) item { Text("검색 결과가 없어요.", Modifier.padding(vertical = 20.dp), color = Muted) }
+                        items(results, key = { it.id }) { menu ->
+                            CustomerMenuRow(menu, state.isMenuFavorite(menu.id), state.isMenuInCart(menu.id), state.canAddMenu(menu),
+                                onToggleFavorite = { if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
+                                onAction = { detailId = menu.id }, onOpenDetails = { detailId = menu.id })
+                        }
                     }
                 }
+                else -> Unit
             }
-            else -> Unit
         }
     }
 }

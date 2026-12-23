@@ -1,9 +1,15 @@
 package com.cafeorder.app.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -16,21 +22,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,13 +57,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cafeorder.app.model.MenuItem
 import com.cafeorder.app.model.MenuSaleStatus
 import com.cafeorder.app.model.rememberMenuDrawable
@@ -67,6 +75,7 @@ import com.cafeorder.app.ui.theme.Paper
 import com.cafeorder.app.ui.theme.Sand
 import com.cafeorder.app.ui.theme.Walnut
 import org.jetbrains.compose.resources.painterResource
+import kotlinx.coroutines.delay
 
 fun Int.toWon(): String {
     val s = this.toString()
@@ -78,6 +87,24 @@ fun Int.toWon(): String {
     return "${sb}원"
 }
 
+/** Keep the 48dp touch target while aligning the visible chevron near the safe left edge. */
+@Composable
+fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true) {
+    IconButton(onClick = onClick, enabled = enabled,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = "뒤로 가기" }) {
+        Canvas(Modifier.size(24.dp).offset(x = (-6).dp)) {
+            val chevron = Path().apply {
+                moveTo(size.width * .64f, size.height * .23f)
+                lineTo(size.width * .34f, size.height * .50f)
+                lineTo(size.width * .64f, size.height * .77f)
+            }
+            drawPath(chevron, if (enabled) Espresso else Muted.copy(alpha = .5f),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+    }
+}
+
 @Composable
 fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) =
     ScreenHeader(title, onBack, trailing = {})
@@ -87,24 +114,66 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () 
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = if (onBack == null) 16.dp else 0.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("‹", fontSize = 28.sp, color = Espresso)
-            }
-        }
+        if (onBack != null) BackNavigationButton(onClick = onBack)
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 4.dp),
+                .padding(start = if (onBack == null) 4.dp else 0.dp, end = 4.dp),
         )
         trailing()
     }
     HorizontalDivider(color = Hairline)
+}
+
+/** A single thin cafe-colored ring; no arrows, text banner, or touch interception. */
+@Composable
+private fun CafeLoadingRing(modifier: Modifier = Modifier) {
+    val rotation by rememberInfiniteTransition(label = "page-loading-ring").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
+        label = "page-loading-ring-rotation",
+    )
+    Canvas(modifier.size(28.dp).progressSemantics()) {
+        val stroke = 2.5.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        if (radius <= 0f) return@Canvas
+        val style = Stroke(width = stroke, cap = StrokeCap.Round)
+        drawCircle(Sand.copy(alpha = .75f), radius, center, style = style)
+        drawArc(Walnut, -90f + rotation, 260f, useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f), style = style)
+    }
+}
+
+// Explicit empty/loading bodies share the same ring, but never duplicate the
+// pull-to-refresh gap ring or a page-level background request indicator.
+private val LocalPageRingActive = compositionLocalOf { false }
+
+@Composable
+fun PageLoadingRing(modifier: Modifier = Modifier) {
+    if (!LocalPageRingActive.current) CafeLoadingRing(modifier)
+}
+
+/** Delayed, non-modal overlay avoids flashing for very fast sync requests. */
+@Composable
+fun LoadingRingOverlay(loading: Boolean, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            delay(180L)
+            visible = true
+        } else visible = false
+    }
+    if (loading && visible && !LocalPageRingActive.current) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            CafeLoadingRing()
+        }
+    }
 }
 
 /** Shared pull-to-refresh for scrollable lists, including empty/error list items. */
@@ -115,6 +184,8 @@ fun RefreshableContent(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     contentScrollConnection: NestedScrollConnection? = null,
+    backgroundLoading: Boolean = false,
+    showAutomaticLoading: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
@@ -125,19 +196,25 @@ fun RefreshableContent(
     var gestureRefresh by remember { mutableStateOf(false) }
     val thresholdPx = with(LocalDensity.current) { PullToRefreshDefaults.PositionalThreshold.toPx() }
     // Automatic loads and favorite mutations must not move the whole screen.
+    // Keep the ring open across the short delay before an async refresh reports loading.
+    // A quick/no-op refresh still settles naturally after the grace period.
     LaunchedEffect(refreshing, gestureRefresh) {
-        if (!refreshing && gestureRefresh) gestureRefresh = false
+        if (!refreshing && gestureRefresh) {
+            delay(240L)
+            gestureRefresh = false
+        }
     }
     PullToRefreshBox(
-        isRefreshing = refreshing && gestureRefresh,
+        isRefreshing = gestureRefresh,
         onRefresh = {
-            if (!refreshing) {
+            if (!refreshing && !gestureRefresh) {
                 gestureRefresh = true
                 onRefresh()
             }
         },
         modifier = modifier.clipToBounds(),
         state = pullState,
+        indicator = {}, // no Material arrow, circular container or shadow
     ) {
         // Keep the touch surface stationary across the entire page, including the header
         // and the gap exposed by pulling. Child lists still handle their own scrolling.
@@ -148,10 +225,67 @@ fun RefreshableContent(
         )) {
             Box(Modifier.fillMaxSize().graphicsLayer {
                 translationY = thresholdPx * pullState.distanceFraction.coerceIn(0f, 1.5f)
-            }) { content() }
+            }) {
+                CompositionLocalProvider(
+                    LocalPageRingActive provides (LocalPageRingActive.current ||
+                        (showAutomaticLoading && (refreshing || backgroundLoading)) || gestureRefresh),
+                ) { content() }
+            }
         }
-        if (refreshing && !gestureRefresh) {
-            LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+        PullRefreshRing(
+            pullState = pullState,
+            thresholdPx = thresholdPx,
+            running = gestureRefresh,
+            modifier = Modifier.matchParentSize(),
+        )
+        LoadingRingOverlay(
+            loading = showAutomaticLoading && (refreshing || backgroundLoading) && !gestureRefresh,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
+
+/** Draw only a thin ring inside the actual gap revealed by the translated content. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PullRefreshRing(
+    pullState: PullToRefreshState,
+    thresholdPx: Float,
+    running: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rotation = if (running) {
+        rememberInfiniteTransition(label = "refresh-ring").animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
+            label = "refresh-ring-rotation",
+        )
+    } else null
+    Canvas(modifier) {
+        val fraction = pullState.distanceFraction.coerceIn(0f, 1.5f)
+        val gap = (thresholdPx * fraction).coerceAtMost(size.height)
+        val stroke = 2.5.dp.toPx()
+        // For very small pulls, shrink the ring to fit the available space.
+        val radius = minOf(11.dp.toPx(), (gap - stroke) / 2f - 4.dp.toPx())
+        if (radius <= 0f) return@Canvas
+        val center = Offset(size.width / 2f, gap / 2f)
+        val alpha = (gap / 30.dp.toPx()).coerceIn(0f, 1f)
+        val style = Stroke(width = stroke, cap = StrokeCap.Round)
+        drawCircle(Sand.copy(alpha = alpha * 0.75f), radius, center, style = style)
+        val progress = fraction.coerceIn(0f, 1f)
+        val sweep = if (running) 260f else 360f * progress
+        if (sweep >= 360f) {
+            drawCircle(Walnut.copy(alpha = alpha), radius, center, style = style)
+        } else if (sweep > 0f) {
+            drawArc(
+                color = Walnut.copy(alpha = alpha),
+                startAngle = -90f + (rotation?.value ?: 0f),
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(center.x - radius, center.y - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = style,
+            )
         }
     }
 }

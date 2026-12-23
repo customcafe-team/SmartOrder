@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.model.*
+import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.theme.*
 
 /** Compact expandable order form; the room remains visible above it. */
@@ -66,6 +67,7 @@ internal fun GroupOrderStartPanel(
         .heightIn(max = maxHeight),
         shape = RoundedCornerShape(18.dp), color = Paper, border = BorderStroke(1.dp, Hairline),
         shadowElevation = 2.dp) {
+        Box {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("주문 시작", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -79,8 +81,7 @@ internal fun GroupOrderStartPanel(
                     selected = store, enabled = !busy && !branchesLoading,
                     onSelect = { storeId = it.id },
                 )
-                if (branchesLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (branches.none { it.isOpen }) CompactGroupError("주문 가능한 매장이 없어요.", onReloadBranches)
+                if (!branchesLoading && branches.none { it.isOpen }) CompactGroupError("주문 가능한 매장이 없어요.", onReloadBranches)
 
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     FormLabel("제한 시간", Modifier.weight(1f))
@@ -154,6 +155,8 @@ internal fun GroupOrderStartPanel(
                 shape = RoundedCornerShape(50)) {
                 Text(if (busy) "확인 중…" else "주문 시작하기", style = MaterialTheme.typography.labelLarge)
             }
+        }
+            LoadingRingOverlay(branchesLoading || busy, Modifier.matchParentSize())
         }
     }
 }

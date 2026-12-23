@@ -49,8 +49,6 @@ class LocalCafeRepository(
 
     fun loadSearchHistory(): List<String> = loadRecentValues("store_search_history", 10)
     fun saveSearchHistory(values: List<String>) = saveRecentValues("store_search_history", values, 10)
-    fun loadRecentBranchIds(): List<String> = loadRecentValues("recent_selected_branches", 20)
-    fun saveRecentBranchIds(values: List<String>) = saveRecentValues("recent_selected_branches", values, 20)
 
     private fun loadRecentValues(key: String, limit: Int): List<String> = runCatching {
         Json.decodeFromString<List<String>>(storage?.read(key).orEmpty())

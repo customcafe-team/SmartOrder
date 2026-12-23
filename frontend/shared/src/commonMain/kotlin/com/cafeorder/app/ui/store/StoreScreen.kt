@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cafeorder.app.model.displayBranchName
 import com.cafeorder.app.AppState
 import com.cafeorder.app.FavoriteTab
 import com.cafeorder.app.MainTab
@@ -76,7 +77,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("현재 주문 지점", style = MaterialTheme.typography.labelSmall, color = Muted)
-                        Text(state.selectedBranch?.name ?: "지점 미선택", style = MaterialTheme.typography.bodyMedium)
+                        Text(state.selectedBranch?.displayBranchName ?: "지점 미선택", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -92,7 +93,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                 if (!state.favoritesReady) {
                     item(key = "favorites-not-ready") {
                         Box(Modifier.fillParentMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                            Text(if (state.favoritesBusy) "찜 목록을 불러오는 중이에요." else "찜 목록을 다시 조회해 주세요.", color = Muted)
+                            if (!state.favoritesBusy) Text("찜 목록을 다시 조회해 주세요.", color = Muted)
                         }
                     }
                 } else when (state.favoriteTab) {
@@ -100,7 +101,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                         if (state.isLoadingMenus || state.menuLoadError != null) {
                             item(key = "favorite-menus-error") {
                                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                                    Text(if (state.isLoadingMenus) "메뉴를 불러오는 중이에요." else state.menuLoadError.orEmpty(), color = Muted)
+                                    if (!state.isLoadingMenus) Text(state.menuLoadError.orEmpty(), color = Muted)
                                     if (!state.isLoadingMenus) TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
                                 }
                             }
@@ -126,7 +127,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
                         if (state.isLoadingBranches || state.branchLoadError != null) {
                             item(key = "favorite-stores-error") {
                                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                                    Text(if (state.isLoadingBranches) "매장을 불러오는 중이에요." else state.branchLoadError.orEmpty(), color = Muted)
+                                    if (!state.isLoadingBranches) Text(state.branchLoadError.orEmpty(), color = Muted)
                                     if (!state.isLoadingBranches) TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
                                 }
                             }
@@ -171,10 +172,10 @@ private fun FavoriteEmpty(title: String, message: String, action: String, onActi
 /** Shared feedback for hearts on the menu, detail and branch screens. */
 @Composable
 fun FavoriteSyncStatus(state: AppState) {
-    if (state.favoritesBusy || state.favoritesError != null) {
+    if (!state.favoritesBusy && state.favoritesError != null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(if (state.favoritesBusy) "찜 정보를 동기화하는 중이에요." else state.favoritesError.orEmpty(),
+            Text(state.favoritesError.orEmpty(),
                 Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
             if (!state.favoritesBusy) TextButton(onClick = state::refreshFavorites) { Text("다시 조회") }
         }

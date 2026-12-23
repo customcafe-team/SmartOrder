@@ -161,10 +161,6 @@ class AppState(
         set(value) {
             manuallySelectedBranch = true
             saveBranch(value)
-            value?.let { branch ->
-                recentBranchIds = (listOf(branch.id) + recentBranchIds.filterNot { it == branch.id }).take(20)
-                repository.saveRecentBranchIds(recentBranchIds)
-            }
         }
     private fun saveBranch(value: Branch?) {
         branchSelection = value
@@ -172,11 +168,6 @@ class AppState(
     }
 
     fun retainSelectedBranch() { if (branchSelection != null) manuallySelectedBranch = true }
-
-    var recentBranchIds by mutableStateOf(repository.loadRecentBranchIds())
-        private set
-    val recentBranches: List<Branch>
-        get() = recentBranchIds.mapNotNull { id -> branches.firstOrNull { it.id == id } }
 
     var storeSearchHistory by mutableStateOf(repository.loadSearchHistory())
         private set
@@ -194,11 +185,6 @@ class AppState(
         storeSearchHistory = emptyList()
         repository.saveSearchHistory(emptyList())
     }
-    fun clearRecentBranches() {
-        recentBranchIds = emptyList()
-        repository.saveRecentBranchIds(emptyList())
-    }
-
     var locationEnabled by mutableStateOf(repository.loadLocationEnabled())
         private set
     var locationRefreshRequest by mutableStateOf(0)

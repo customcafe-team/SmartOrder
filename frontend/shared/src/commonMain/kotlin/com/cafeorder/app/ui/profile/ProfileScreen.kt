@@ -5,6 +5,7 @@ import com.cafeorder.app.ui.components.HaruImage
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -69,7 +70,7 @@ fun ProfileScreen(
             initializing -> Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                    PageLoadingRing()
                     Text("로그인 상태 확인 중", color = Muted)
                 }
             }

@@ -56,6 +56,7 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
             }
         },
         modifier = Modifier.fillMaxSize(),
+        backgroundLoading = state.hasRemoteCart && !state.cartReady && state.cartError == null,
     ) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("장바구니", onBack)
@@ -301,14 +302,14 @@ private fun CartTrashButton(
 /** A failed request must not look like an empty cart or a successful mutation. */
 @Composable
 fun CartSyncStatus(state: AppState) {
-    if (!state.hasRemoteCart || (state.cartReady && state.cartError == null)) return
+    if (!state.hasRemoteCart || state.cartError == null || state.cartBusy) return
     val scope = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(state.cartError ?: "장바구니 불러오는 중…", Modifier.weight(1f),
-            color = if (state.cartError != null) MaterialTheme.colorScheme.error else Muted,
+        Text(state.cartError.orEmpty(), Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall)
         if (state.cartError != null) {
             TextButton(onClick = { scope.launch { state.refreshCart() } }, enabled = !state.cartBusy) { Text("다시 확인") }

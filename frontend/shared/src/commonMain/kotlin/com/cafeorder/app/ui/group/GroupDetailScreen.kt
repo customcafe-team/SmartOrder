@@ -35,6 +35,7 @@ import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.GroupRoomController
 import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -161,20 +162,20 @@ fun GroupDetailScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
             RefreshableContent(room.refreshing || controller.refreshing,
                 { scope.launch { controller.refresh(); room.refresh() } },
-                Modifier.fillMaxSize()) {
+                Modifier.fillMaxSize(), showAutomaticLoading = group == null || snapshot == null) {
                 when {
                     controller.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
                         GroupReadError(controller.readError.orEmpty()) { scope.launch { controller.refresh(); room.refresh() } }
                     }
-                    group == null -> Box(Modifier.fillMaxSize().padding(20.dp)) {
-                        if (controller.refreshing) CircularProgressIndicator(Modifier.size(24.dp))
+                    group == null -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                        if (controller.refreshing) PageLoadingRing()
                         else Text("그룹을 찾을 수 없어요.", color = Muted)
                     }
                     room.readError != null -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(20.dp)) {
                         if (!startPage) GroupReadError(room.readError.orEmpty()) { scope.launch { room.refresh() } }
                     }
                     snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
+                        PageLoadingRing()
                     }
                     events.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = widgetTopPadding).padding(28.dp), contentAlignment = Alignment.Center) {
                         Text(if (session == null) "그룹 주문을 시작하면 여기에 주문 소식이 표시돼요."

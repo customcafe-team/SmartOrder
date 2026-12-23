@@ -13,8 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.ui.theme.*
 import com.cafeorder.app.repository.CafeAuthRepository
+import com.cafeorder.app.ui.components.BackNavigationButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -100,10 +99,8 @@ fun AuthScreen(auth: CafeAuthRepository, onBack: () -> Unit, onAuthenticated: ()
     }
 
     Column(Modifier.fillMaxSize().background(Paper).imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !busy, modifier = Modifier.semantics { contentDescription = "뒤로" }) {
-                Text("‹", fontSize = 30.sp, color = Espresso)
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BackNavigationButton(onClick = onBack, enabled = !busy)
         }
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())

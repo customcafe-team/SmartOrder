@@ -90,6 +90,7 @@ fun MainScreen(
                     orderingEnabled = state.canAddMenu(menu),
                     availableQuantity = state.remainingStock(menu),
                     isFavorite = state.isMenuFavorite(menu.id),
+                    syncLoading = state.favoritesBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null),
                     onToggleFavorite = { if (signedIn) state.toggleMenuFavorite(menu.id) else onLoginRequired() },
                     onBack = { state.menuDetail = null },
                     onConfirm = { options, quantity ->

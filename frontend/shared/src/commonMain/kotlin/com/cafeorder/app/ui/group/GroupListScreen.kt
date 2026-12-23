@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.GroupDirectoryController
 import com.cafeorder.app.ui.components.RefreshableContent
+import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -90,8 +91,9 @@ fun GroupListScreen(
                         GroupReadError(controller.readError.orEmpty()) { scope.launch { controller.refresh() } }
                     }
                     groups == null -> item {
-                        if (controller.refreshing) CircularProgressIndicator(Modifier.size(24.dp))
-                        else Text("그룹 정보를 확인 중이에요.", color = Muted)
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            PageLoadingRing()
+                        }
                     }
                     groups.isEmpty() -> item { Text("가입한 그룹이 없어요.", color = Muted) }
                     else -> items(groups, key = { it.id }) { group ->

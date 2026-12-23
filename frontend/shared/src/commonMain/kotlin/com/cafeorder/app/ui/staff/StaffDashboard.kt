@@ -33,6 +33,7 @@ import com.cafeorder.app.repository.StaffOrderLine
 import com.cafeorder.app.repository.StaffRepository
 import com.cafeorder.app.ui.theme.*
 import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.BackNavigationButton
 import com.cafeorder.app.ui.components.RefreshableContent
 import com.cafeorder.app.ui.components.PageMotion
 import com.cafeorder.app.ui.components.PageMotionDirection
@@ -224,14 +225,10 @@ private fun saleLabel(status: MenuSaleStatus): String = when (status) {
 @Composable
 private fun StaffDetailHeader(title: String, busy: Boolean, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
-            onClick = onBack,
-            enabled = !busy,
-            modifier = Modifier.semantics { contentDescription = "뒤로 가기" },
-        ) { Text("‹", fontSize = 30.sp, color = Espresso) }
+        BackNavigationButton(onClick = onBack, enabled = !busy)
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
     HorizontalDivider(color = Hairline)
