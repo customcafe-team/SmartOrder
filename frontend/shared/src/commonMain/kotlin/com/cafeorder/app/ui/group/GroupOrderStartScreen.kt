@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.model.*
 import com.cafeorder.app.ui.components.LoadingRingOverlay
+import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
 
 /** Compact expandable order form; the room remains visible above it. */
@@ -91,7 +92,7 @@ internal fun GroupOrderStartPanel(
                             val selected = deadline == minutes
                             Box(Modifier.widthIn(min = 54.dp).heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Espresso else Cream)
+                                .background(if (selected) Walnut else Cream)
                                 .selectable(selected, enabled = !busy, role = Role.RadioButton) { deadline = minutes }
                                 .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center) {
@@ -125,10 +126,9 @@ internal fun GroupOrderStartPanel(
                     Box {
                         GroupPickerField(if (allSelected) "전체 · ${activeTargets.size}명" else "${activeTargets.size}명 선택",
                             enabled = !busy, modifier = Modifier.width(136.dp), onClick = { membersExpanded = true })
-                        DropdownMenu(expanded = membersExpanded, onDismissRequest = { membersExpanded = false },
+                        CafeDropdownMenu(expanded = membersExpanded, onDismissRequest = { membersExpanded = false },
                             modifier = Modifier.widthIn(min = 172.dp, max = 248.dp).heightIn(max = 280.dp),
-                            containerColor = Paper, tonalElevation = 0.dp, shadowElevation = 4.dp,
-                            shape = RoundedCornerShape(12.dp)) {
+                            shadowElevation = 4.dp) {
                             MemberSelectionRow("전체", allSelected, true) {
                                 targets = if (allSelected) setOf(ownerId) else memberIds
                             }
@@ -185,7 +185,7 @@ private fun CompactGroupInput(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         textStyle = MaterialTheme.typography.bodySmall.copy(color = Espresso,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start),
-        cursorBrush = SolidColor(Espresso),
+        cursorBrush = SolidColor(Walnut),
         modifier = modifier.semantics { contentDescription = label },
         decorationBox = { inner ->
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).background(Paper, shape)

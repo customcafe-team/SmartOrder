@@ -66,14 +66,14 @@ internal fun InviteCopyIcon(copied: Boolean) {
                 moveTo(4f * u, 12f * u)
                 lineTo(9f * u, 17f * u)
                 lineTo(20f * u, 6f * u)
-            }, Espresso, style = stroke)
+            }, Walnut, style = stroke)
         } else {
-            drawRoundRect(Espresso, topLeft = Offset(3f * u, 3f * u),
+            drawRoundRect(Walnut, topLeft = Offset(3f * u, 3f * u),
                 size = Size(13f * u, 13f * u), cornerRadius = CornerRadius(2f * u),
                 style = stroke)
             drawRoundRect(Paper, topLeft = Offset(8f * u, 8f * u),
                 size = Size(13f * u, 13f * u), cornerRadius = CornerRadius(2f * u))
-            drawRoundRect(Espresso, topLeft = Offset(8f * u, 8f * u),
+            drawRoundRect(Walnut, topLeft = Offset(8f * u, 8f * u),
                 size = Size(13f * u, 13f * u), cornerRadius = CornerRadius(2f * u),
                 style = stroke)
         }
@@ -95,7 +95,7 @@ internal fun GroupIconButton(
 
 @Composable
 internal fun GroupIcon(glyph: GroupGlyph, filled: Boolean = false, enabled: Boolean = true) {
-    val ink = if (enabled) Espresso else Muted.copy(alpha = .5f)
+    val ink = if (enabled) Walnut else Muted.copy(alpha = .5f)
     Canvas(Modifier.size(24.dp)) {
         val u = size.width / 24f
         val stroke = Stroke(1.7f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -133,7 +133,7 @@ internal fun GroupIcon(glyph: GroupGlyph, filled: Boolean = false, enabled: Bool
 
 @Composable
 internal fun GroupTopBar(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         if (onBack != null) Box(Modifier.align(Alignment.CenterStart)) {
             BackNavigationButton(onClick = onBack)
         }

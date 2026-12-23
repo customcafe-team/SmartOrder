@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.cafeorder.app.model.*
+import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
 
 @Composable
@@ -47,10 +48,9 @@ internal fun GroupStorePicker(
         val menuWidth = maxWidth.coerceAtMost(340.dp)
         GroupPickerField(selected?.name ?: "매장 선택", enabled && suggestions.all.isNotEmpty(),
             Modifier.fillMaxWidth()) { expanded = true }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+        CafeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
             modifier = Modifier.width(menuWidth).heightIn(max = 340.dp),
-            containerColor = Paper, tonalElevation = 0.dp, shadowElevation = 4.dp,
-            shape = RoundedCornerShape(12.dp)) {
+            shadowElevation = 4.dp) {
             if (suggestions.recent.isNotEmpty()) {
                 StoreSectionLabel("우리 그룹에서 주문한 매장")
                 suggestions.recent.forEach { store ->
@@ -128,7 +128,8 @@ private fun GroupStoreSearchDialog(
     val filtered = remember(stores, query) { stores.matchingStoreQuery(query) }
     Dialog(onDismissRequest = onClose) {
         Surface(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-            color = Paper, shape = RoundedCornerShape(18.dp)) {
+            color = Paper, contentColor = Espresso, shape = RoundedCornerShape(18.dp),
+            tonalElevation = 0.dp) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("매장 검색", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -137,7 +138,7 @@ private fun GroupStoreSearchDialog(
                 val shape = RoundedCornerShape(10.dp)
                 BasicTextField(value = query, onValueChange = { query = it }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = Espresso),
-                    cursorBrush = SolidColor(Espresso),
+                    cursorBrush = SolidColor(Walnut),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "매장 이름 또는 주소 검색" },
                     decorationBox = { inner ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).background(Cream, shape)

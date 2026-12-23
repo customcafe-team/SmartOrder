@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
 import com.cafeorder.app.ui.theme.*
 import io.github.jan.supabase.auth.status.SessionStatus
 
@@ -78,21 +80,21 @@ fun SettingsScreen(
             }
         }
     }
-    if (confirmSignOut) AlertDialog(
-        onDismissRequest = { confirmSignOut = false }, containerColor = Paper,
+    if (confirmSignOut) CafeAlertDialog(
+        onDismissRequest = { confirmSignOut = false },
         title = { Text("로그아웃할까요?") }, text = { Text("다시 로그인하면 주문 내역과 찜을 확인할 수 있어요.") },
-        confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
-        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } },
+        confirmButton = { CafeDialogButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
+        dismissButton = { CafeDialogButton(primary = false, onClick = { confirmSignOut = false }) { Text("취소") } },
     )
     if (clearHistory) {
-        AlertDialog(onDismissRequest = { clearHistory = false }, containerColor = Paper,
+        CafeAlertDialog(onDismissRequest = { clearHistory = false },
             title = { Text("최근 검색어를 삭제할까요?") },
             text = { Text("이 기기에 저장된 검색 기록만 삭제돼요. 주문 내역이나 찜한 매장은 유지돼요.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { CafeDialogButton(destructive = true, onClick = {
                 state.clearStoreSearchHistory()
                 clearHistory = false
             }) { Text("삭제") } },
-            dismissButton = { TextButton(onClick = { clearHistory = false }) { Text("취소") } })
+            dismissButton = { CafeDialogButton(primary = false, onClick = { clearHistory = false }) { Text("취소") } })
     }
     if (help) UsageHelpDialog { help = false }
 }

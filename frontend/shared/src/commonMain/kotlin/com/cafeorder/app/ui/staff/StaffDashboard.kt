@@ -31,6 +31,7 @@ import com.cafeorder.app.repository.AccountProfile
 import com.cafeorder.app.repository.StaffOrder
 import com.cafeorder.app.repository.StaffOrderLine
 import com.cafeorder.app.repository.StaffRepository
+import com.cafeorder.app.ui.components.CafeDropdownMenu
 import com.cafeorder.app.ui.theme.*
 import com.cafeorder.app.ui.components.MenuThumbnail
 import com.cafeorder.app.ui.components.BackNavigationButton
@@ -146,8 +147,8 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
                 StaffTab.entries.forEach { item ->
                     NavigationBarItem(selected = tab == item, onClick = { tab = item },
                         enabled = !signingOut, icon = { StaffIcon(item, tab == item) }, label = { Text(item.label) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Espresso,
-                            selectedTextColor = Espresso, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Walnut,
+                            selectedTextColor = Walnut, indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted))
                 }
             }
         }
@@ -168,7 +169,7 @@ private fun StaffDashboardHeader(storeName: String) {
 
 @Composable
 private fun StaffIcon(tab: StaffTab, selected: Boolean) {
-    val ink = if (selected) Espresso else Muted
+    val ink = if (selected) Walnut else Muted
     Canvas(Modifier.size(24.dp)) {
         val u = size.width / 24f
         val stroke = Stroke(1.7f * u)
@@ -256,7 +257,7 @@ private fun StaffFilterDropdown(
                 Text(selectedLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                 Text("▼", fontSize = 10.sp, color = Muted)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            CafeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEachIndexed { index, option ->
                     DropdownMenuItem(text = { Text(option) }, onClick = {
                         expanded = false

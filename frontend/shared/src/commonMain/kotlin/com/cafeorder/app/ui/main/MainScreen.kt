@@ -4,6 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +20,7 @@ import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
@@ -35,6 +41,7 @@ import com.cafeorder.app.model.TrackedOrders
 import com.cafeorder.app.model.TrackedOrder
 import com.cafeorder.app.ui.notification.NotificationScreen
 import com.cafeorder.app.ui.components.OrderProgressSteps
+import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.components.PageMotion
 import com.cafeorder.app.ui.components.PageMotionDirection
 
@@ -72,6 +79,7 @@ fun MainScreen(
     groupDirectory: GroupDirectoryController? = null,
     onCreateGroup: () -> Unit = {},
     onJoinGroup: () -> Unit = {},
+    profileRefreshing: Boolean = false,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val signedIn = state.canUseMemberFeatures && user != null
@@ -100,35 +108,40 @@ fun MainScreen(
                     },
                 )
             } else {
-                PageMotion(state.currentTab, PageMotionDirection.TAB, Modifier.weight(1f).fillMaxWidth()) {
-                    when (state.currentTab) {
-                        MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired, onOpenMenuSearch)
-                        MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
-                            else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
-                        MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
-                            inbox = visibleInbox,
-                            onRead = onNotificationRead,
-                            onReadAll = onAllNotificationsRead,
-                            onRetry = onRetryNotifications,
-                            refreshing = notificationRefreshing,
-                            writing = notificationWriting,
-                            notice = notificationNotice,
-                            onOpenOrder = onOpenNotificationOrder,
-                            onOpenGroupSession = onOpenNotificationGroup,
-                            unreadOnly = state.unreadNotificationsOnly,
-                            onSetUnreadOnly = state::updateUnreadNotificationsOnly,
-                            onOpenSettings = onOpenNotificationSettings,
-                        ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
-                        MainTab.GROUP -> if (signedIn && groupDirectory != null && groupDirectory.ownerId == user?.id)
-                            GroupListScreen(groupDirectory, onOpenGroup, onCreateGroup, onJoinGroup, state.pinnedGroupIds, groupActivity)
-                        else MemberAccessScreen("그룹", !signedIn, initializing, auth != null, onLoginRequired)
-                        MainTab.MY -> ProfileScreen(auth, sessionStatus, accountProfile,
-                            profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
-                            onOpenFavorites = { state.currentTab = MainTab.STORE },
-                            onOpenGroups = { state.currentTab = MainTab.GROUP },
-                            onOpenNotifications = { state.currentTab = MainTab.NOTIFICATIONS },
-                            onFindStore = onChangeBranch,
-                            onOpenMembershipGrade = onOpenMembershipGrade)
+                PageMotion(state.currentTab to state.tabSelectionVersion, PageMotionDirection.TAB, Modifier.weight(1f).fillMaxWidth()) {
+                    key(state.currentTab, state.tabSelectionVersion) {
+                        when (state.currentTab) {
+                            MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired, onOpenMenuSearch)
+                            MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
+                                else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
+                            MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
+                                inbox = visibleInbox,
+                                onRead = onNotificationRead,
+                                onReadAll = onAllNotificationsRead,
+                                onRetry = onRetryNotifications,
+                                refreshing = notificationRefreshing,
+                                writing = notificationWriting,
+                                notice = notificationNotice,
+                                onOpenOrder = onOpenNotificationOrder,
+                                onOpenGroupSession = onOpenNotificationGroup,
+                                unreadOnly = state.unreadNotificationsOnly,
+                                onSetUnreadOnly = state::updateUnreadNotificationsOnly,
+                                onOpenSettings = onOpenNotificationSettings,
+                            ) else MemberAccessScreen("알림", true, initializing, auth != null, onLoginRequired)
+                            MainTab.GROUP -> if (signedIn && groupDirectory != null && groupDirectory.ownerId == user?.id)
+                                GroupListScreen(groupDirectory, onOpenGroup, onCreateGroup, onJoinGroup, state.pinnedGroupIds, groupActivity)
+                            else MemberAccessScreen("그룹", !signedIn, initializing, auth != null, onLoginRequired)
+                            MainTab.MY -> Box(Modifier.fillMaxSize()) {
+                                ProfileScreen(auth, sessionStatus, accountProfile,
+                                    profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
+                                    onOpenFavorites = { state.selectMainTab(MainTab.STORE) },
+                                    onOpenGroups = { state.selectMainTab(MainTab.GROUP) },
+                                    onOpenNotifications = { state.selectMainTab(MainTab.NOTIFICATIONS) },
+                                    onFindStore = onChangeBranch,
+                                    onOpenMembershipGrade = onOpenMembershipGrade)
+                                LoadingRingOverlay(profileRefreshing, Modifier.matchParentSize())
+                            }
+                        }
                     }
                 }
                 val visibleOrders = trackedOrders?.forAccount(if (signedIn) user?.id else null).orEmpty()
@@ -155,7 +168,7 @@ fun MainScreen(
                         }
                     }
                 }
-                CustomerBottomBar(state.currentTab, visibleInbox.unreadCount, onSelect = { state.currentTab = it })
+                CustomerBottomBar(state.currentTab, visibleInbox.unreadCount, onSelect = state::selectMainTab)
             }
         }
     }
@@ -170,28 +183,39 @@ fun CustomerBottomBar(
     onSelect: (MainTab) -> Unit,
 ) {
     HorizontalDivider(color = Hairline)
-    NavigationBar(windowInsets = WindowInsets(0.dp), containerColor = Paper, tonalElevation = 0.dp) {
+    // The root already consumes the device's safe drawing insets. Only reduce the
+    // navigation content height; keep the iOS home indicator / Android system bar safe.
+    Row(
+        Modifier.fillMaxWidth().height(60.dp).background(Paper).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         MainTab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = selected == tab,
-                onClick = { onSelect(tab) },
-                enabled = enabled,
-                icon = {
+            val active = selected == tab
+            Column(
+                Modifier.weight(1f).fillMaxHeight()
+                    .selectable(selected = active, enabled = enabled, role = Role.Tab, onClick = { onSelect(tab) })
+                    .alpha(if (enabled) 1f else .5f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier.width(52.dp).height(28.dp)
+                        .background(if (active) Cream else androidx.compose.ui.graphics.Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
                     val unread = if (tab == MainTab.NOTIFICATIONS) unreadCount else 0
                     if (unread > 0) {
                         BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
-                            TabIcon(tab, selected == tab)
+                            TabIcon(tab, active)
                         }
                     } else {
-                        TabIcon(tab, selected == tab)
+                        TabIcon(tab, active)
                     }
-                },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Espresso, selectedTextColor = Espresso,
-                    indicatorColor = Cream, unselectedIconColor = Muted, unselectedTextColor = Muted,
-                ),
-            )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(tab.label, color = if (active) Walnut else Muted,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
         }
     }
 }
@@ -201,7 +225,7 @@ fun CustomerBottomBar(
 private fun TrackedOrderBar(order: TrackedOrder, storeName: String?, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Espresso, RoundedCornerShape(10.dp))
+            .background(Walnut, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -217,7 +241,7 @@ private fun TrackedOrderBar(order: TrackedOrder, storeName: String?, onClick: ()
             Text("상세 →", color = Paper, style = MaterialTheme.typography.labelMedium)
         }
         OrderProgressSteps(
-            stage = order.stage, foreground = Paper, background = Espresso,
+            stage = order.stage, foreground = Paper, background = Walnut,
             pendingLine = Sand.copy(alpha = .45f), pendingText = Sand.copy(alpha = .8f),
             compact = true,
         )
@@ -226,7 +250,7 @@ private fun TrackedOrderBar(order: TrackedOrder, storeName: String?, onClick: ()
 
 @Composable
 private fun TabIcon(tab: MainTab, selected: Boolean) {
-    val ink = if (selected) Espresso else Muted
+    val ink = if (selected) Walnut else Muted
     Canvas(Modifier.size(24.dp)) {
         val u = size.width / 24f
         val stroke = Stroke(width = 1.7f * u, cap = StrokeCap.Round)

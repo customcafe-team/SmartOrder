@@ -49,7 +49,7 @@ fun OrderHistoryScreen(
                     FilterChip(selected = filter == option, onClick = { onFilterChange(option) },
                         label = { Text(option.label) }, shape = RoundedCornerShape(16.dp),
                         colors = FilterChipDefaults.filterChipColors(containerColor = Paper,
-                            selectedContainerColor = Espresso, selectedLabelColor = Paper))
+                            selectedContainerColor = Walnut, selectedLabelColor = Paper))
                 }
             }
             when (visible) {
@@ -234,7 +234,7 @@ private fun OrderProgressTimeline(order: HistoryOrder) {
     ) {
         Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = Espresso)
         if (stage != null) {
-            OrderProgressSteps(stage, foreground = Espresso, background = Cream,
+            OrderProgressSteps(stage, foreground = Walnut, background = Cream,
                 pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
         } else {
             // Cancellation/refund or an unverified payment is not a normal progress sequence.

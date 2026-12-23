@@ -40,11 +40,12 @@ class CheckoutOptionsTest {
         assertTrue(decodeCart("coffee:1:ICE:LARGE:4", listOf(coffee)).isEmpty())
     }
 
-    @Test fun checkoutUsesActualCartStore() {
-        assertEquals(a, resolveCheckoutBranch(listOf(line(bakery)), listOf(a, b), b))
-        assertNull(resolveCheckoutBranch(listOf(line(bakery), line(coffee)), listOf(a, b), a))
+    @Test fun personalCheckoutUsesSelectedStore() {
+        assertEquals(b, resolveCheckoutBranch(listOf(line(bakery)), listOf(a, b), b))
+        assertEquals(a, resolveCheckoutBranch(listOf(line(bakery), line(coffee)), listOf(a, b), a))
         assertNull(resolveCheckoutBranch(emptyList(), listOf(a, b), a))
-        assertNull(resolveCheckoutBranch(listOf(line(bakery)), listOf(b), b))
+        assertEquals(b, resolveCheckoutBranch(listOf(line(bakery)), listOf(b), b))
+        assertNull(resolveCheckoutBranch(listOf(line(bakery)), listOf(b), a))
         assertEquals(b, resolveCheckoutBranch(listOf(line(coffee.copy(storeId = null))), listOf(a, b), b))
     }
 }

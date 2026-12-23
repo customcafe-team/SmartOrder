@@ -12,12 +12,13 @@ data class CheckoutDraft(
 
 const val MAX_ORDER_REQUEST_LENGTH = 200
 
-/** A checkout must not silently combine menus from different stores. */
+/** Personal checkout always targets the explicitly selected store.
+ * Individual cart lines must be re-resolved and validated before ordering.
+ */
 fun resolveCheckoutBranch(
     cart: List<ConfiguredCartItem>, branches: List<Branch>, selectedBranch: Branch?,
 ): Branch? {
     if (cart.isEmpty()) return null
-    val ids = cart.map { it.menu.storeId ?: selectedBranch?.id }.distinct()
-    val id = ids.singleOrNull() ?: return null
+    val id = selectedBranch?.id ?: return null
     return branches.firstOrNull { it.id == id }
 }

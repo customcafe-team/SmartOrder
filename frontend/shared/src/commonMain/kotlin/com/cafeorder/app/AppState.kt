@@ -62,6 +62,21 @@ class AppState(
     }
 
     var currentTab by mutableStateOf(MainTab.MENU)
+    var tabSelectionVersion by mutableStateOf(0L)
+        private set
+
+    /** Explicit bottom-tab selection, including tapping the already selected tab. */
+    fun selectMainTab(tab: MainTab) {
+        if (tab == MainTab.MENU) {
+            selectedCategoryId = categories.firstOrNull { it.id == "coffee" }?.id ?: categories.first().id
+            menuQuery = ""
+            menuBannerCollapseFraction = 0f
+            menuDetail = null
+        }
+        currentTab = tab
+        tabSelectionVersion++
+    }
+
     var menuQuery by mutableStateOf("")
     // Preserve a collapsed banner when returning from menu details or cart.
     var menuBannerCollapseFraction by mutableStateOf(0f)
@@ -97,6 +112,7 @@ class AppState(
             } else null) ?: fetched.firstOrNull { it.isOpen } ?: fetched.firstOrNull()
             // Do not erase the saved selection on a failed or empty response.
             branchSelection?.let { repository.saveSelectedBranch(it) }
+            reprojectPersonalCart()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -133,14 +149,9 @@ class AppState(
             if (remoteOrders != null) {
                 applyServerCart(serverCartRows)
             } else {
-                val restoredCart = if (menuCatalogLoaded) {
-                    cart.map { line ->
-                        val latest = fetched.firstOrNull { it.id == line.menu.id }
-                        if (latest == null) line else line.copy(menu = latest)
-                    }
-                } else repository.loadCart(fetched)
+                val restoredCart = if (menuCatalogLoaded) cart.toList() else repository.loadCart(fetched)
                 cart.clear()
-                cart.addAll(restoredCart)
+                cart.addAll(restoredCart.map { projectPersonalCartLine(it, fetched, selectedBranch?.id) })
             }
             menuDetail = menuDetail?.let { old -> fetched.firstOrNull { it.id == old.id } }
             menuCatalogLoaded = true
@@ -165,6 +176,7 @@ class AppState(
     private fun saveBranch(value: Branch?) {
         branchSelection = value
         repository.saveSelectedBranch(value)
+        reprojectPersonalCart()
     }
 
     fun retainSelectedBranch() { if (branchSelection != null) manuallySelectedBranch = true }
@@ -376,11 +388,24 @@ class AppState(
 
     private fun applyServerCart(rows: List<ServerCartItem>) {
         serverCartRows = rows
-        val resolved = resolveServerCart(rows, menus)
+        val resolved = resolvePersonalServerCart(rows, menus, selectedBranch?.id)
         // The preliminary GET often returns the same cart. Skip redundant list changes.
         // Apply a changed snapshot atomically so the list never renders as briefly empty.
         if (cart.toList() != resolved) {
             Snapshot.withMutableSnapshot {
+                cart.clear()
+                cart.addAll(resolved)
+            }
+        }
+    }
+
+    /** A store change re-projects the same cart, without moving/deleting server rows. */
+    private fun reprojectPersonalCart() {
+        if (remoteOrders != null) {
+            applyServerCart(serverCartRows)
+        } else {
+            val resolved = cart.map { projectPersonalCartLine(it, menus, selectedBranch?.id) }
+            if (resolved != cart.toList()) Snapshot.withMutableSnapshot {
                 cart.clear()
                 cart.addAll(resolved)
             }
@@ -443,7 +468,7 @@ class AppState(
             if (quantity !in 1..MAX_CART_QUANTITY || !validMenuOptions(current, options) ||
                 quantity > remainingStock(current)) return@mutateServerCart false
             val matching = cart.filter {
-                it.menu.id == current.id && it.options == options && it.serverDataValid
+                it.menu.id == current.id && it.options == options && it.serverDataValid && it.cartStoreBlock == null
             }
             if (matching.sumOf { it.quantity.toLong() } + quantity > MAX_CART_QUANTITY) return@mutateServerCart false
             val line = if (preferredServerId != null) {
@@ -472,7 +497,7 @@ class AppState(
         return mutateServerCart { remote ->
             val previous = serverCartRows.firstOrNull { it.id == id } ?: return@mutateServerCart false
             val line = cart.firstOrNull { it.serverId == id } ?: return@mutateServerCart false
-            if (!item.serverDataValid || !line.serverDataValid || item.menu.id != line.menu.id ||
+            if (!item.serverDataValid || !line.serverDataValid || item.sourceMenuId != line.sourceMenuId ||
                 item.options != line.options || previous.quantity <= 1) return@mutateServerCart false
             // A different device may have reduced the quantity to one since the UI was drawn.
             // In that case never delete silently; render the latest cart for confirmation.
@@ -496,7 +521,7 @@ class AppState(
         return mutateServerCart { remote ->
             val previous = serverCartRows.firstOrNull { it.id == id } ?: return@mutateServerCart true
             val line = cart.firstOrNull { it.serverId == id } ?: return@mutateServerCart false
-            if (previous.menuId != item.menu.id || item.serverDataValid != line.serverDataValid ||
+            if (previous.menuId != item.sourceMenuId || item.serverDataValid != line.serverDataValid ||
                 (line.serverDataValid && item.options != line.options)) return@mutateServerCart false
             remote.removeCartItem(previous)
             true
@@ -540,7 +565,7 @@ class AppState(
             favoriteMenuIds.addAll(repository.loadFavoriteMenuIds(menus))
             favoriteBranchIds.addAll(repository.loadFavoriteBranchIds(branches))
         }
-        if (remoteOrders == null) cart.addAll(repository.loadCart(menus))
+        if (remoteOrders == null) cart.addAll(repository.loadCart(menus).map { projectPersonalCartLine(it, menus, selectedBranch?.id) })
     }
 
     val favoriteMenus: List<MenuItem>
@@ -643,7 +668,7 @@ class AppState(
     }
 
     // ---- 장바구니 ----
-    fun isMenuInCart(menuId: String): Boolean = cartReady && cart.any { it.menu.id == menuId && it.quantity > 0 }
+    fun isMenuInCart(menuId: String): Boolean = cartReady && cart.any { it.menu.id == menuId && it.cartStoreBlock == null && it.serverDataValid && it.quantity > 0 }
 
     val cartCount: Int get() = cart.sumOf { it.quantity.coerceIn(0, MAX_CART_QUANTITY) }
     val cartTotal: Int get() = cart.filter { it.serverDataValid }.sumOf { it.lineTotal }
@@ -657,27 +682,59 @@ class AppState(
         if (!menuCatalogLoaded || isLoadingMenus || menuLoadError != null ||
             isLoadingBranches || branchLoadError != null) return false
         val current = menus.firstOrNull { it.id == menu.id } ?: return false
-        val store = if (current.storeId == null) selectedBranch else branches.firstOrNull { it.id == current.storeId }
-        return current.canSupply(1) && store?.isOpen == true
+        val store = selectedBranch ?: return false
+        if (current.storeId != null && current.storeId != store.id ||
+            current.exclusiveStoreId != null && current.exclusiveStoreId != store.id) return false
+        return current.canSupply(1) && store.isOpen
     }
 
     fun remainingStock(menu: MenuItem): Int {
         if (!canOrderMenu(menu)) return 0
         val current = menus.firstOrNull { it.id == menu.id } ?: return 0
         val stock = current.stockQuantity ?: return MAX_CART_QUANTITY
-        val alreadyInCart = cart.filter { it.menu.id == current.id }.sumOf { it.quantity.coerceAtLeast(0).toLong() }
+        val alreadyInCart = cart.filter { it.menu.id == current.id && it.cartStoreBlock == null }.sumOf { it.quantity.coerceAtLeast(0).toLong() }
         return (stock - alreadyInCart).coerceIn(0L, MAX_CART_QUANTITY.toLong()).toInt()
     }
 
     fun cartAddEligible(menu: MenuItem): Boolean = !hasUnresolvedTestOrder && cartReady && remainingStock(menu) > 0
     fun canAddMenu(menu: MenuItem): Boolean = !cartBusy && cartAddEligible(menu)
 
-    val cartOrderEligible: Boolean get() = cartReady && cart.isNotEmpty() && cart.all { it.serverDataValid } && cart.groupBy { it.menu.id }.values.all { lines ->
-        val current = menus.firstOrNull { it.id == lines.first().menu.id } ?: return@all false
-        canOrderMenu(current) && current.canSupply(lines.sumOf { it.quantity }) &&
-            lines.all { validMenuOptions(current, it.options) } &&
-            lines.groupBy { it.options }.values.all { variant -> variant.sumOf { it.quantity.toLong() } <= MAX_CART_QUANTITY }
+    fun cartExclusiveNotice(item: ConfiguredCartItem): String? = item.menu.exclusiveStoreId?.let { id ->
+        val name = branches.firstOrNull { it.id == id }?.name ?: "지정 지점"
+        "${name} 전용 메뉴로 타 지점 이용 시 주문 불가합니다."
     }
+
+    fun cartItemOrderProblem(item: ConfiguredCartItem): String? {
+        if (!item.serverDataValid || item.quantity !in 1..MAX_CART_QUANTITY)
+            return "메뉴 또는 옵션 정보를 확인해 주세요."
+        when (item.cartStoreBlock) {
+            CartStoreBlock.NO_STORE -> return "주문 지점을 선택해 주세요."
+            CartStoreBlock.EXCLUSIVE_OTHER_STORE -> return cartExclusiveNotice(item) ?: "현재 지점에서 주문할 수 없는 전용 메뉴입니다."
+            CartStoreBlock.NOT_SOLD_AT_STORE -> return "현재 선택한 지점에서는 판매하지 않는 메뉴입니다."
+            CartStoreBlock.INVALID_MAPPING -> return "현재 지점의 메뉴 정보를 확인할 수 없습니다."
+            CartStoreBlock.INVALID_OPTIONS -> return "현재 지점에서 선택한 옵션을 이용할 수 없습니다."
+            null -> Unit
+        }
+        if (isLoadingMenus || isLoadingBranches || menuLoadError != null || branchLoadError != null)
+            return "최신 메뉴와 매장 정보를 확인해 주세요."
+        val current = menus.firstOrNull { it.id == item.menu.id } ?: return "메뉴 정보를 확인할 수 없습니다."
+        if (selectedBranch?.isOpen != true) return "현재 선택한 지점에서 주문할 수 없습니다."
+        if (!canOrderMenu(current)) return when (current.availabilityLabel) {
+            "품절" -> "현재 지점에서 품절된 메뉴입니다."
+            "판매 중지" -> "현재 지점에서 판매 중지된 메뉴입니다."
+            else -> "현재 지점에서 주문할 수 없는 메뉴입니다."
+        }
+        if (!validMenuOptions(current, item.options)) return "현재 지점에서 선택한 옵션을 이용할 수 없습니다."
+        val matching = cart.filter { it.menu.id == current.id && it.cartStoreBlock == null }
+        if (current.stockQuantity?.let { matching.sumOf { line -> line.quantity.toLong() } > it.toLong() } == true)
+            return "현재 지점의 재고를 초과했습니다."
+        if (matching.filter { it.options == item.options }.sumOf { it.quantity.toLong() } > MAX_CART_QUANTITY)
+            return "선택 가능한 최대 수량을 초과했습니다."
+        return null
+    }
+
+    val cartOrderEligible: Boolean get() = cartReady && cart.isNotEmpty() &&
+        checkoutBranch != null && cart.all { cartItemOrderProblem(it) == null }
 
     val canOrderCart: Boolean get() = !hasUnresolvedTestOrder && !cartBusy && cartOrderEligible
 
@@ -689,7 +746,7 @@ class AppState(
         val current = menus.firstOrNull { it.id == menu.id } ?: return false
         if (!validMenuOptions(current, options) || quantity !in 1..MAX_CART_QUANTITY) return false
         val line = ConfiguredCartItem(current, options, quantity)
-        val i = cart.indexOfFirst { it.key == line.key }
+        val i = cart.indexOfFirst { it.menu.id == current.id && it.options == options && it.serverDataValid && it.cartStoreBlock == null }
         val newQuantity = (if (i >= 0) cart[i].quantity else 0) + quantity
         if (newQuantity > MAX_CART_QUANTITY) return false
         if (i >= 0) cart[i] = cart[i].copy(quantity = newQuantity)

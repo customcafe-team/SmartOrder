@@ -14,21 +14,22 @@ import androidx.compose.ui.unit.sp
 // Reference palette: cream, sand, walnut, espresso.
 val Cream = Color(0xFFF5F0E8)
 val Sand = Color(0xFFD8C5AF)
-val Walnut = Color(0xFF745442)
+// Shared action/selection color for filled buttons, outlines and custom icons.
+val Walnut = Color(0xFF493A32)
 val Espresso = Color(0xFF292420)
 val Paper = Color(0xFFFFFCF8)
 val Muted = Color(0xFF796E64)
 val Hairline = Color(0xFFE3DAD0)
 
 private val Colors = lightColorScheme(
-    primary = Espresso,
+    primary = Walnut,
     onPrimary = Paper,
     primaryContainer = Sand,
-    onPrimaryContainer = Espresso,
+    onPrimaryContainer = Walnut,
     secondary = Walnut,
     onSecondary = Paper,
     secondaryContainer = Cream,
-    onSecondaryContainer = Espresso,
+    onSecondaryContainer = Walnut,
     tertiary = Walnut,
     onTertiary = Paper,
     background = Paper,
@@ -36,6 +37,20 @@ private val Colors = lightColorScheme(
     surface = Paper,
     onSurface = Espresso,
     surfaceVariant = Cream,
+    // Material3 dialogs/menus use surfaceContainerHigh and related roles.
+    // Set every surface to the cafe palette rather than inheriting lavender defaults.
+    surfaceDim = Color(0xFFE8E0D7),
+    surfaceBright = Paper,
+    surfaceContainerLowest = Paper,
+    surfaceContainerLow = Color(0xFFFAF6F0),
+    surfaceContainer = Cream,
+    surfaceContainerHigh = Paper,
+    surfaceContainerHighest = Color(0xFFEDE5DB),
+    tertiaryContainer = Cream,
+    onTertiaryContainer = Walnut,
+    inverseSurface = Espresso,
+    inverseOnSurface = Paper,
+    inversePrimary = Sand,
     onSurfaceVariant = Muted,
     surfaceTint = Color.Transparent,
     outline = Muted,
