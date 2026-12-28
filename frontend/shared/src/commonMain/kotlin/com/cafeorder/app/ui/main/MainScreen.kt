@@ -1,6 +1,7 @@
 ﻿package com.cafeorder.app.ui.main
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,10 +89,16 @@ fun MainScreen(
     val visibleInbox = notificationInbox.forAccount(if (signedIn) user?.id else null)
     val initializing = sessionStatus == SessionStatus.Initializing
     val menu = state.menuDetail
+    val listPage = Triple("main-tab", state.currentTab, state.tabSelectionVersion)
+    RegisterBackPreviewPage(
+        pageKey = if (menu == null) listPage else listPage to menu.id,
+        backPageKey = if (menu != null) listPage else null,
+    )
     PageMotion(
         pageKey = menu?.id,
         direction = if (menu != null) PageMotionDirection.FORWARD else PageMotionDirection.BACK,
         modifier = Modifier.fillMaxSize(),
+        retainPageState = true, stateOwner = state,
     ) {
         Column(Modifier.fillMaxSize()) {
             if (menu != null) {

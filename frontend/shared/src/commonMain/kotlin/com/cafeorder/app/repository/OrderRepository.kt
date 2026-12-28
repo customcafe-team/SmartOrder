@@ -1,4 +1,4 @@
-﻿package com.cafeorder.app.repository
+package com.cafeorder.app.repository
 
 import com.cafeorder.app.data.remote.CafeSupabaseConfig
 import com.cafeorder.app.model.MAX_CART_QUANTITY
@@ -6,6 +6,7 @@ import com.cafeorder.app.model.MenuOptions
 import com.cafeorder.app.model.ServerCartItem
 import com.cafeorder.app.model.TEST_ORDER_KEY_PREFIX
 import com.cafeorder.app.model.toCartJson
+import com.cafeorder.app.model.selectedPersonalOrderParameters
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
@@ -41,8 +42,7 @@ interface OrderRepository {
         pickupMode: String,
         requestNote: String?,
         idempotencyKey: String,
-        cartItemIds: List<String>,
-        expectedCartItems: kotlinx.serialization.json.JsonArray,
+        expectedRows: List<ServerCartItem>,
         userCouponId: String? = null,
     ): CreatedOrderResult
     suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult?
@@ -184,6 +184,27 @@ class SupabaseOrderRepository(
         )
     }
 
+    override suspend fun createSelectedPersonalOrder(
+        storeId: String,
+        pickupMode: String,
+        requestNote: String?,
+        idempotencyKey: String,
+        expectedRows: List<ServerCartItem>,
+        userCouponId: String?,
+    ): CreatedOrderResult {
+        requireOwnSession()
+        check(CafeSupabaseConfig.testOrdersEnabled) { "Development test orders disabled" }
+        require(storeId.isNotBlank() && pickupMode in setOf("STORE", "PICKUP") && idempotencyKey.startsWith(TEST_ORDER_KEY_PREFIX))
+        val result = client.postgrest.rpc(
+            function = "create_selected_personal_order",
+            parameters = selectedPersonalOrderParameters(userId, storeId, pickupMode, requestNote,
+                idempotencyKey, expectedRows, userCouponId),
+        ).decodeAs<CreatePersonalOrderRpcResult>()
+        requireOwnSession()
+        check(result.orderId.isNotBlank() && result.totalAmount >= 0 && result.discountAmount >= 0)
+        return CreatedOrderResult(result.orderId, result.totalAmount, result.status, result.duplicate, result.discountAmount)
+    }
+
     override suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult? {
         requireOwnSession()
         val rows = client.from("orders").select(columns = Columns.list(
@@ -201,48 +222,7 @@ class SupabaseOrderRepository(
         val found = rows.singleOrNull() ?: return null
         check(found.userId == userId && found.storeId == storeId &&
             found.orderType == "PERSONAL" && found.idempotencyKey == idempotencyKey &&
-            found.id.isNotBlank() && found.totalAmount > 0)
+            found.id.isNotBlank() && found.totalAmount >= 0)
         return CreatedOrderResult(found.id, found.totalAmount, found.status, duplicate = true)
     }
-
-    override suspend fun createSelectedPersonalOrder(
-        storeId: String,
-        pickupMode: String,
-        requestNote: String?,
-        idempotencyKey: String,
-        cartItemIds: List<String>,
-        expectedCartItems: kotlinx.serialization.json.JsonArray,
-        userCouponId: String?,
-    ): CreatedOrderResult {
-        requireOwnSession()
-        check(CafeSupabaseConfig.testOrdersEnabled) { "Development test orders disabled" }
-        require(storeId.isNotBlank() && pickupMode in setOf("STORE", "PICKUP") && idempotencyKey.startsWith(TEST_ORDER_KEY_PREFIX))
-        val result = client.postgrest.rpc(
-            function = "create_selected_personal_order",
-            parameters = buildJsonObject {
-                put("p_user_id", userId)
-                put("p_store_id", storeId)
-                put("p_pickup_mode", pickupMode)
-                if (requestNote.isNullOrBlank()) put("p_request_note", JsonNull)
-                else put("p_request_note", requestNote.trim())
-                put("p_idempotency_key", idempotencyKey)
-                put("p_cart_item_ids", kotlinx.serialization.json.buildJsonArray {
-                    cartItemIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
-                })
-                put("p_expected_cart_items", expectedCartItems)
-                if (userCouponId.isNullOrBlank()) put("p_user_coupon_id", JsonNull)
-                else put("p_user_coupon_id", userCouponId)
-            },
-        ).decodeAs<CreatePersonalOrderRpcResult>()
-        requireOwnSession()
-        check(result.orderId.isNotBlank() && result.totalAmount >= 0)
-        return CreatedOrderResult(
-            orderId = result.orderId,
-            totalAmount = result.totalAmount,
-            status = result.status,
-            duplicate = result.duplicate,
-            discountAmount = result.discountAmount,
-        )
-    }
 }
-

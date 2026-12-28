@@ -3,6 +3,7 @@ package com.cafeorder.app.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -15,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,12 +28,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.getPlatform
 import com.cafeorder.app.ui.theme.Cream
 import com.cafeorder.app.ui.theme.Paper
 import com.cafeorder.app.ui.theme.Walnut
+import com.cafeorder.app.ui.theme.PhotoShade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -64,27 +71,47 @@ internal fun shouldCommitEdgeBack(distance: Float, width: Float, minimum: Float)
     width > 0f && distance >= maxOf(minimum, width * .30f)
 
 /**
- * iOS-only leading-edge drag. Move the visible screen with the finger, and run exactly
- * the header's action on completion. We intentionally do not compose a second page
- * behind it: previous pages can own network effects or pending order state.
+ * Android system Back and iOS leading-edge drag share the visible header action.
+ * On iOS a cached image, not a second live composition, reveals the previous page.
  */
 @Composable
 fun CafeInteractionHost(
     state: AppState,
     modifier: Modifier = Modifier,
+    entryId: Long = 0L,
+    parentEntryId: Long? = null,
+    activeEntryIds: List<Long> = listOf(entryId),
+    contentTopInset: Dp = 0.dp,
+    capturePreview: Boolean = true,
+    interceptSystemBack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val registry = remember(state) { BackActionRegistry() }
     val ios = remember { getPlatform().supportsEdgeSwipeBack }
     val scope = rememberCoroutineScope()
+    val cache = remember(state, ios) { if (ios) BackPreviewCache() else null }
+    val captureLayer = if (ios) rememberGraphicsLayer() else null
+    SideEffect { cache?.retainEntries(activeEntryIds) }
+    DisposableEffect(cache) { onDispose { cache?.dispose() } }
+    val latestEntryId = rememberUpdatedState(entryId)
+    val latestParentEntryId = rememberUpdatedState(parentEntryId)
+    var preview by remember(state) { mutableStateOf<BackPreviewFrame?>(null) }
     var offset by remember(state) { mutableStateOf(0f) }
     var settling by remember(state) { mutableStateOf(false) }
     val density = LocalDensity.current
+    val topInsetPx = with(density) { contentTopInset.toPx() }
+    // A hidden header on a subpage is usually a busy/unsafe-to-leave state. Consume,
+    // rather than exiting the Activity or bypassing the order's existing guard.
+    PlatformBackHandler(enabled = registry.current != null || interceptSystemBack) {
+        val action = registry.current
+        if (!settling && action?.enabled() == true) action.invoke()
+    }
     val edge = with(density) { 24.dp.toPx() }
     val minimum = with(density) { 72.dp.toPx() }
     val gesture = if (!ios) Modifier else Modifier.pointerInput(registry, edge, minimum) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!settling && offset == 0f) cache?.captureBeforeTouch(scope)
             val target = registry.current
             if (settling || target == null || !target.enabled() || down.position.x > edge)
                 return@awaitEachGesture
@@ -108,7 +135,10 @@ fun CafeInteractionHost(
                         break
                     }
                     if (!dragging) {
-                        if (isEdgeBackDrag(dx, dy, viewConfiguration.touchSlop)) dragging = true
+                        if (isEdgeBackDrag(dx, dy, viewConfiguration.touchSlop)) {
+                            dragging = true
+                            preview = cache?.previous(latestEntryId.value, latestParentEntryId.value)
+                        }
                         else if (abs(dy) > viewConfiguration.touchSlop ||
                             dx < -viewConfiguration.touchSlop) break
                     }
@@ -133,22 +163,46 @@ fun CafeInteractionHost(
                             }
                         } finally {
                             offset = 0f
+                            preview = null
                             settling = false
                         }
                     }
                 } else {
                     offset = 0f
+                    preview = null
                 }
             }
         }
     }
 
     CompositionLocalProvider(
-        LocalBackActions provides if (ios) registry else null,
+        LocalBackActions provides registry,
+        LocalBackPreview provides cache,
         LocalCafeFeedback provides state::showFeedback,
     ) {
         Box(modifier.clipToBounds().background(Cream).then(gesture)) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset }.background(Paper)) {
+            val previousFrame = preview
+            if (previousFrame != null && offset > 0f) {
+                Canvas(Modifier.fillMaxSize().background(Paper)) {
+                    val image = previousFrame.image
+                    // Never stretch a portrait snapshot into a different device orientation.
+                    if (kotlin.math.abs(image.width - size.width) < 2f) {
+                        val progress = (offset / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        drawImage(image, topLeft = Offset(
+                            -size.width * .16f * (1f - progress),
+                            previousFrame.topInsetPx - topInsetPx,
+                        ))
+                        drawRect(PhotoShade.copy(alpha = .10f * (1f - progress)))
+                    }
+                }
+            }
+            val captureModifier = if (cache != null && captureLayer != null) Modifier.drawWithContent {
+                captureLayer.record { this@drawWithContent.drawContent() }
+                drawLayer(captureLayer)
+                cache.onRecorded(scope, entryId, cache.currentPage, captureLayer, topInsetPx, capturePreview)
+            } else Modifier
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset }
+                .then(captureModifier).background(Paper)) {
                 content()
             }
             val feedback = state.feedback

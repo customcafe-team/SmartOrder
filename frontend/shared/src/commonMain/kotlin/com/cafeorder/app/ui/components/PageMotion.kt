@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -25,6 +26,8 @@ fun PageMotion(
     pageKey: Any?,
     direction: PageMotionDirection,
     modifier: Modifier = Modifier,
+    retainPageState: Boolean = false,
+    stateOwner: Any? = null,
     content: @Composable () -> Unit,
 ) {
     var appeared by remember { mutableStateOf(false) }
@@ -60,6 +63,37 @@ fun PageMotion(
             }
             // Avoid a blank frame, even if animation is interrupted by a slow device.
             alpha = 1f - remaining * (if (motion == PageMotionDirection.TAB) 0.10f else 0.07f)
-        }) { content() }
+        }) {
+            if (retainPageState) {
+                key(stateOwner) {
+                    RetainedPageContent(pageKey, motion, content)
+                }
+            } else content()
+        }
     }
+}
+
+/** Restore saveable scroll positions, not the outgoing live composition or its effects. */
+@Composable
+private fun RetainedPageContent(pageKey: Any?, direction: PageMotionDirection, content: @Composable () -> Unit) {
+    val holder = rememberSaveableStateHolder()
+    val history = remember { mutableListOf<String>() }
+    val key = if (pageKey == null) "null-page" else "page:$pageKey"
+    SideEffect {
+        val old = history.lastOrNull()
+        if (old != key) {
+            if (old != null && direction in setOf(PageMotionDirection.BACK, PageMotionDirection.SLIDE_BACK, PageMotionDirection.TAB)) {
+                holder.removeState(old)
+                history.remove(old)
+            }
+            if (direction == PageMotionDirection.TAB) {
+                history.filter { it != key }.forEach(holder::removeState)
+                history.clear()
+            }
+            history.remove(key)
+            history.add(key)
+            while (history.size > 6) holder.removeState(history.removeAt(0))
+        }
+    }
+    holder.SaveableStateProvider(key, content)
 }

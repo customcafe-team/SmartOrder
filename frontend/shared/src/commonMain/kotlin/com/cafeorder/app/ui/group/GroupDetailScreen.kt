@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.group
 
 import androidx.compose.animation.AnimatedVisibility
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
@@ -149,6 +150,12 @@ fun GroupDetailScreen(
     }
     val checkoutSessionId = room.checkoutSessionId
     val panelOpen = checkoutSessionId != null
+    val previewPage = when {
+        panelOpen -> "group-checkout"
+        showStart && startPage -> "group-start"
+        else -> "group-room"
+    }
+    RegisterBackPreviewPage(previewPage, if (previewPage != "group-room") "group-room" else null)
     val showWidget = group != null && session != null && !panelOpen
     val widgetTopPadding = if (showWidget) {
         if (widgetHeightPx > 0) with(density) { widgetHeightPx.toDp() } + 8.dp else 116.dp

@@ -188,6 +188,8 @@ fun App() {
             }
         }
         val backStack = remember { mutableStateListOf<Route>(Route.Main) }
+        val entryIds = remember { mutableStateListOf(0L) }
+        var nextEntryId by remember { mutableStateOf(0L) }
         var pageDirection by remember { mutableStateOf(PageMotionDirection.FORWARD) }
         LaunchedEffect(notificationController, backStack.last(), state.currentTab, state.tabSelectionVersion) {
             if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS)
@@ -305,24 +307,31 @@ fun App() {
             if (userId != null && customerReady && state.hasUnresolvedTestOrder && backStack.last() != Route.Payment) {
                 pageDirection = PageMotionDirection.FORWARD
                 backStack.clear()
+                entryIds.clear()
                 backStack.add(Route.Main)
+                entryIds.add(++nextEntryId)
                 backStack.add(Route.Payment)
+                entryIds.add(++nextEntryId)
             }
         }
         fun push(r: Route) {
             pageDirection = if (r is Route.GroupSettings) PageMotionDirection.SLIDE_FORWARD else PageMotionDirection.FORWARD
             backStack.add(r)
+            entryIds.add(++nextEntryId)
         }
         fun pop() {
             if (backStack.size > 1) {
                 pageDirection = if (backStack.last() is Route.GroupSettings) PageMotionDirection.SLIDE_BACK else PageMotionDirection.BACK
                 backStack.removeAt(backStack.lastIndex)
+                entryIds.removeAt(entryIds.lastIndex)
             }
         }
         fun reset(r: Route) {
             pageDirection = PageMotionDirection.TAB
             backStack.clear()
+            entryIds.clear()
             backStack.add(r)
+            entryIds.add(++nextEntryId)
         }
 
         fun openAuth() {
@@ -354,7 +363,8 @@ fun App() {
         // Keep staff screens separate from customer navigation and local cart/group state.
         if (userId != null && !customerReady) {
             Surface(Modifier.fillMaxSize()) {
-                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding()) {
+                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding(),
+                    contentTopInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) {
                     if (staffProfile != null && !profileLoading && auth != null) {
                         key(userId, staffProfile.staffStoreId) {
                             val staff = remember(staffProfile, auth) { auth.staffFor(staffProfile) }
@@ -408,11 +418,20 @@ fun App() {
             LocalMenuDetailTopInset provides detailTop,
         ) {
         Surface(Modifier.fillMaxSize()) {
-            CafeInteractionHost(state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets)) {
+            CafeInteractionHost(
+                state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets),
+                entryId = entryIds.last(),
+                parentEntryId = entryIds.getOrNull(entryIds.lastIndex - 1),
+                activeEntryIds = entryIds.toList(),
+                contentTopInset = if (drawBehindStatus) 0.dp else safeInsets.asPaddingValues().calculateTopPadding(),
+                capturePreview = currentRoute != Route.Auth && currentRoute != Route.SignUp && currentRoute != Route.Payment,
+                interceptSystemBack = backStack.size > 1 || (currentRoute == Route.Main && state.menuDetail != null),
+            ) {
             Column(Modifier.fillMaxSize()) {
                 if (showFavoriteStatus) FavoriteSyncStatus(state)
                 if (showCartStatus) CartSyncStatus(state)
-                PageMotion(backStack.last(), pageDirection, Modifier.weight(1f).fillMaxSize()) {
+                PageMotion(entryIds.last(), pageDirection, Modifier.weight(1f).fillMaxSize(),
+                    retainPageState = true, stateOwner = state) {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
                             state,
@@ -532,6 +551,7 @@ fun App() {
                         }
                         is Route.OrderDetail -> if (userId != null && userId == route.ownerId) {
                             OrderDetailScreen(userId, route.orderId, orderHistory, onBack = ::pop,
+                                state = state, onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
                                 onRetry = { historyRetry++ }, refreshing = historyRefreshing)
                         } else {
                             MemberAccessScreen("주문 내역", userId == null, sessionStatus == SessionStatus.Initializing,
@@ -539,10 +559,10 @@ fun App() {
                         }
                         Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
                             if (userId == null) openAuth()
-                            else {
-                                state.beginTestCheckout()
+                            else if (state.hasUnresolvedTestOrder) push(Route.Payment)
+                            else if (state.beginTestCheckout()) {
                                 checkoutDraft = CheckoutDraft()
-                                push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Checkout)
+                                push(Route.Checkout)
                             }
                         })
                         Route.Checkout -> CheckoutScreen(

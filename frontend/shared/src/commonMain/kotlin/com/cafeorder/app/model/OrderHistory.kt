@@ -20,6 +20,9 @@ data class HistoryOrderLine(
     val optionLabel: String,
     val quantity: Int,
     val lineAmount: Int?,
+    // Personal history already reads these values. Group history does not yet expose menu_id.
+    val menuId: String? = null,
+    val selectedOptions: JsonElement? = null,
 )
 
 data class HistoryOrder(
