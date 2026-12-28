@@ -5,6 +5,8 @@ import com.cafeorder.app.model.*
 import com.cafeorder.app.repository.CreatedOrderResult
 import com.cafeorder.app.repository.LocalCafeRepository
 import com.cafeorder.app.repository.OrderRepository
+import com.cafeorder.app.repository.CouponMasterInfo
+import com.cafeorder.app.repository.UserCouponRow
 import kotlinx.serialization.json.*
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -27,7 +29,11 @@ class SelectedPersonalOrderTest {
     @Test fun parametersUseOnlySelectedRawServerFields() {
         val payload = selectedPersonalOrderParameters(owner, store.id, "PICKUP", " 요청 ", "test-one", listOf(row))
         assertEquals(setOf("p_user_id", "p_store_id", "p_pickup_mode", "p_request_note", "p_idempotency_key",
-            "p_cart_item_ids", "p_expected_cart_items"), payload.keys)
+            "p_cart_item_ids", "p_expected_cart_items", "p_user_coupon_id"), payload.keys)
+        assertEquals(JsonNull, payload["p_user_coupon_id"])
+        val withCoupon = selectedPersonalOrderParameters(owner, store.id, "PICKUP", null, "test-coupon", listOf(row), "uc-one")
+        assertEquals(JsonPrimitive("uc-one"), withCoupon["p_user_coupon_id"])
+        assertEquals(payload["p_expected_cart_items"], withCoupon["p_expected_cart_items"])
         assertEquals(JsonArray(listOf(JsonPrimitive(row.id))), payload["p_cart_item_ids"])
         val expected = payload.getValue("p_expected_cart_items").jsonArray.single().jsonObject
         assertEquals(setOf("id", "menu_id", "quantity", "selected_options", "unit_price"), expected.keys)
@@ -149,6 +155,96 @@ class SelectedPersonalOrderTest {
         assertFalse(selected.matches(listOf(other), 5000, store.id))
     }
 
+    private fun coupon(discount: Int = 1000, minimum: Int = 4000) =
+        UserCouponRow("uc-one", "coupon-one", "2026-12-28", coupons = CouponMasterInfo(
+            "coupon-one", "Morning", discount, minimum, 8, 12, true,
+        ))
+
+    @Test fun couponThresholdAndPaymentUseOnlySelectedSubtotal() = immediate {
+        val unchecked = row.copy(id = "ci-valid-unchecked")
+        val remote = FakeOrders(listOf(row, unchecked))
+        val state = app(remote)
+        assertEquals(10000, state.selectedCartTotal)
+        state.setCartItemSelected("server:${unchecked.id}", false)
+        assertTrue(state.beginTestCheckout())
+        assertEquals(5000, state.checkoutTotal)
+        assertFalse(state.canApplyCheckoutCoupon(coupon(minimum = 7000)))
+        state.toggleCheckoutCoupon(coupon(minimum = 7000))
+        assertNull(state.selectedCoupon)
+        assertFalse(state.canApplyCheckoutCoupon(coupon().copy(usedAt = "used")))
+        assertFalse(state.canApplyCheckoutCoupon(coupon().copy(usedOrderId = "used-order")))
+        assertFalse(state.canApplyCheckoutCoupon(coupon().copy(coupons = null)))
+        state.toggleCheckoutCoupon(coupon())
+        assertEquals(1000, state.selectedCouponDiscount)
+        assertEquals(4000, state.payableCheckoutTotal)
+        state.submitTestOrder(draft)
+        assertEquals(listOf(row), remote.selectedRequests.single())
+        assertEquals("uc-one", remote.couponIds.single())
+        assertEquals(listOf(unchecked), remote.rows)
+        assertEquals(4000, state.testOrderReceipt?.amount)
+        assertTrue(state.testOrderReceipt?.amountMatches == true)
+        assertNull(state.selectedCoupon)
+    }
+
+    @Test fun couponRetryRetainsOriginalCouponAndNetAmountAfterRestart() = immediate {
+        val storage = MemoryStore()
+        val remote = FakeOrders(listOf(row, other)).apply { failBeforeCommitOnce = true }
+        val first = app(remote, storage)
+        first.setCartItemSelected("server:${other.id}", false)
+        assertTrue(first.beginTestCheckout())
+        first.toggleCheckoutCoupon(coupon())
+        first.submitTestOrder(draft)
+        val pending = assertNotNull(first.pendingTestOrder)
+        assertEquals("uc-one", pending.userCouponId)
+        assertEquals(4000, pending.expectedAmount)
+        assertEquals(1000, pending.expectedDiscountAmount)
+        assertTrue(pending.matches(remote.rows, 5000, store.id))
+        assertFalse(pending.matches(remote.rows, 4000, store.id))
+        val restarted = app(remote, storage)
+        assertEquals(pending, restarted.pendingTestOrder)
+        assertNull(restarted.selectedCoupon)
+        restarted.submitTestOrder(CheckoutDraft())
+        assertEquals(listOf(pending.idempotencyKey, pending.idempotencyKey), remote.keys)
+        assertEquals(listOf("uc-one", "uc-one"), remote.couponIds)
+        assertEquals(listOf(other), remote.rows)
+        assertTrue(restarted.testOrderReceipt?.amountMatches == true)
+        assertFalse(restarted.hasUnresolvedTestOrder)
+    }
+
+    @Test fun zeroPayableOrderCanRecoverAfterResponseLoss() = immediate {
+        val storage = MemoryStore()
+        val remote = FakeOrders(listOf(row, other)).apply { couponValue = 6000; loseResponse = true }
+        val first = app(remote, storage)
+        first.setCartItemSelected("server:${other.id}", false)
+        assertTrue(first.beginTestCheckout())
+        first.toggleCheckoutCoupon(coupon(discount = 6000))
+        assertEquals(5000, first.selectedCouponDiscount)
+        assertEquals(0, first.payableCheckoutTotal)
+        first.submitTestOrder(draft)
+        val pending = assertNotNull(first.pendingTestOrder)
+        assertEquals(0, pending.expectedAmount)
+        val restarted = app(remote, storage)
+        restarted.submitTestOrder(CheckoutDraft())
+        assertEquals(listOf(pending.idempotencyKey), remote.keys)
+        assertEquals(0, restarted.testOrderReceipt?.amount)
+        assertTrue(restarted.testOrderReceipt?.amountMatches == true)
+        assertTrue(restarted.testOrderReceipt?.duplicate == true)
+        assertEquals(listOf(other), remote.rows)
+    }
+
+    @Test fun changedCouponClearsSelectionAndNewCheckoutStartsWithoutCoupon() = immediate {
+        val state = app(FakeOrders(listOf(row, other)))
+        state.setCartItemSelected("server:${other.id}", false)
+        assertTrue(state.beginTestCheckout())
+        state.toggleCheckoutCoupon(coupon())
+        state.reconcileCheckoutCoupons(listOf(coupon(discount = 2000)))
+        assertNull(state.selectedCoupon)
+        assertEquals(5000, state.payableCheckoutTotal)
+        state.toggleCheckoutCoupon(coupon())
+        assertTrue(state.beginTestCheckout())
+        assertNull(state.selectedCoupon)
+    }
+
     private suspend fun app(remote: FakeOrders, storage: MemoryStore = MemoryStore()): AppState {
         val state = AppState(repository = LocalCafeRepository.forAccount(storage, owner),
             fetchRemoteMenus = { listOf(source, target, soldOut) },
@@ -168,6 +264,9 @@ class SelectedPersonalOrderTest {
     private class FakeOrders(initial: List<ServerCartItem>) : OrderRepository {
         var rows = initial
         var loseResponse = false
+        var failBeforeCommitOnce = false
+        var couponValue = 1000
+        val couponIds = mutableListOf<String?>()
         var legacyCalls = 0
         val selectedRequests = mutableListOf<List<ServerCartItem>>()
         val keys = mutableListOf<String>()
@@ -188,12 +287,18 @@ class SelectedPersonalOrderTest {
             return CreatedOrderResult("legacy", 5000, "RECEIVED")
         }
         override suspend fun createSelectedPersonalOrder(storeId: String, pickupMode: String, requestNote: String?,
-            idempotencyKey: String, expectedRows: List<ServerCartItem>): CreatedOrderResult {
+            idempotencyKey: String, expectedRows: List<ServerCartItem>, userCouponId: String?): CreatedOrderResult {
             check(expectedRows.all { it in rows })
             selectedRequests += expectedRows
             keys += idempotencyKey
+            couponIds += userCouponId
+            if (failBeforeCommitOnce) {
+                failBeforeCommitOnce = false
+                error("Connection lost before commit")
+            }
             rows = rows.filterNot { it.id in expectedRows.map { row -> row.id }.toSet() }
-            val result = CreatedOrderResult("selected", 5000, "RECEIVED")
+            val discount = if (userCouponId != null) couponValue.coerceAtMost(5000) else 0
+            val result = CreatedOrderResult("selected", 5000 - discount, "RECEIVED", discountAmount = discount)
             saved = result
             if (loseResponse) error("Lost response")
             return result

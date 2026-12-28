@@ -170,7 +170,7 @@ class PersonalReorderTest {
         override suspend fun createPersonalOrder(storeId: String, pickupMode: String, requestNote: String?, idempotencyKey: String): CreatedOrderResult =
             error("Reorder must not order or charge")
         override suspend fun createSelectedPersonalOrder(storeId: String, pickupMode: String, requestNote: String?,
-            idempotencyKey: String, expectedRows: List<ServerCartItem>): CreatedOrderResult = error("Reorder must not order or charge")
+            idempotencyKey: String, expectedRows: List<ServerCartItem>, userCouponId: String?): CreatedOrderResult = error("Reorder must not order or charge")
         override suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult? = null
     }
 

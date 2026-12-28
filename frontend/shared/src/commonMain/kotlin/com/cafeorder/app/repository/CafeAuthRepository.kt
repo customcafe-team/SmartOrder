@@ -1,4 +1,4 @@
-package com.cafeorder.app.repository
+﻿package com.cafeorder.app.repository
 
 import com.cafeorder.app.data.MenuRepository
 import com.cafeorder.app.data.SupabaseStoreRepository
@@ -110,4 +110,10 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
             else CafeAuthRepository(createCafeSupabaseClient(url, key))
         }
     }
+
+    suspend fun claimCoupon(couponId: String): Result<ClaimCouponResult> =
+        CouponRepository(client).claimCoupon(couponId)
+
+    suspend fun loadMyCoupons(): Result<List<UserCouponRow>> =
+        CouponRepository(client).loadMyCoupons()
 }

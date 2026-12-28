@@ -23,6 +23,7 @@ data class CreatedOrderResult(
     val totalAmount: Int,
     val status: String,
     val duplicate: Boolean = false,
+    val discountAmount: Int = 0,
 )
 
 interface OrderRepository {
@@ -42,6 +43,7 @@ interface OrderRepository {
         requestNote: String?,
         idempotencyKey: String,
         expectedRows: List<ServerCartItem>,
+        userCouponId: String? = null,
     ): CreatedOrderResult
     suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult?
 }
@@ -66,6 +68,7 @@ private data class CreatePersonalOrderRpcResult(
     @SerialName("total_amount") val totalAmount: Int,
     val status: String,
     val duplicate: Boolean = false,
+    @SerialName("discount_amount") val discountAmount: Int = 0,
 )
 
 /** Uses the same authenticated client as Auth. RLS remains the server-side authority. */
@@ -187,17 +190,19 @@ class SupabaseOrderRepository(
         requestNote: String?,
         idempotencyKey: String,
         expectedRows: List<ServerCartItem>,
+        userCouponId: String?,
     ): CreatedOrderResult {
         requireOwnSession()
         check(CafeSupabaseConfig.testOrdersEnabled) { "Development test orders disabled" }
         require(storeId.isNotBlank() && pickupMode in setOf("STORE", "PICKUP") && idempotencyKey.startsWith(TEST_ORDER_KEY_PREFIX))
         val result = client.postgrest.rpc(
             function = "create_selected_personal_order",
-            parameters = selectedPersonalOrderParameters(userId, storeId, pickupMode, requestNote, idempotencyKey, expectedRows),
+            parameters = selectedPersonalOrderParameters(userId, storeId, pickupMode, requestNote,
+                idempotencyKey, expectedRows, userCouponId),
         ).decodeAs<CreatePersonalOrderRpcResult>()
         requireOwnSession()
-        check(result.orderId.isNotBlank() && result.totalAmount > 0)
-        return CreatedOrderResult(result.orderId, result.totalAmount, result.status, result.duplicate)
+        check(result.orderId.isNotBlank() && result.totalAmount >= 0 && result.discountAmount >= 0)
+        return CreatedOrderResult(result.orderId, result.totalAmount, result.status, result.duplicate, result.discountAmount)
     }
 
     override suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult? {
@@ -217,7 +222,7 @@ class SupabaseOrderRepository(
         val found = rows.singleOrNull() ?: return null
         check(found.userId == userId && found.storeId == storeId &&
             found.orderType == "PERSONAL" && found.idempotencyKey == idempotencyKey &&
-            found.id.isNotBlank() && found.totalAmount > 0)
+            found.id.isNotBlank() && found.totalAmount >= 0)
         return CreatedOrderResult(found.id, found.totalAmount, found.status, duplicate = true)
     }
 }

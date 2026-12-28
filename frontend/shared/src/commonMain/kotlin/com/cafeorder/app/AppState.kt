@@ -16,6 +16,7 @@ import com.cafeorder.app.repository.FavoriteRepository
 import com.cafeorder.app.repository.FavoriteSnapshot
 import com.cafeorder.app.repository.FavoriteTarget
 import com.cafeorder.app.repository.OrderRepository
+import com.cafeorder.app.repository.UserCouponRow
 import com.cafeorder.app.repository.CreatedOrderResult
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import kotlin.uuid.Uuid
@@ -94,6 +95,38 @@ class AppState(
     var menuQuery by mutableStateOf("")
     // Preserve a collapsed banner when returning from menu details or cart.
     var menuBannerCollapseFraction by mutableStateOf(0f)
+    var selectedCoupon by mutableStateOf<UserCouponRow?>(null)
+        private set
+
+    // The frozen checkout subtotal, never the full cart, determines coupon eligibility.
+    // Date, time, ownership and redemption are ultimately validated by the server.
+    fun canApplyCheckoutCoupon(coupon: UserCouponRow): Boolean {
+        val info = coupon.coupons ?: return false
+        return coupon.id.isNotBlank() && coupon.usedAt == null && coupon.usedOrderId == null &&
+            info.discountAmount > 0 && info.minOrderAmount >= 0 &&
+            checkoutTotal > 0 && checkoutTotal >= info.minOrderAmount
+    }
+
+    val selectedCouponDiscount: Int get() = selectedCoupon
+        ?.takeIf { canApplyCheckoutCoupon(it) }?.coupons?.discountAmount?.coerceAtMost(checkoutTotal) ?: 0
+    val payableCheckoutTotal: Int get() = checkoutTotal - selectedCouponDiscount
+
+    fun toggleCheckoutCoupon(coupon: UserCouponRow) {
+        if (!canOrderCheckout) return
+        if (selectedCoupon?.id == coupon.id) selectedCoupon = null
+        else if (canApplyCheckoutCoupon(coupon)) selectedCoupon = coupon
+    }
+
+    // Returning from payment or refreshing must not silently retain a used or changed coupon.
+    fun reconcileCheckoutCoupons(coupons: List<UserCouponRow>) {
+        if (testOrderBusy || hasUnresolvedTestOrder) return
+        val previous = selectedCoupon ?: return
+        val latest = coupons.firstOrNull { it.id == previous.id }
+        if (latest == null || !canApplyCheckoutCoupon(latest) || latest.coupons != previous.coupons) {
+            selectedCoupon = null
+            showFeedback("쿠폰 정보가 변경되었어요. 다시 선택해 주세요.")
+        } else selectedCoupon = latest
+    }
 
     // ---- 데이터 ----
     var branches by mutableStateOf(if (fetchRemoteBranches == null) repository.loadBranches() else emptyList())
@@ -332,6 +365,7 @@ class AppState(
         val rows = serverCartRows.filter { it.id in ids }
         if (hasRemoteCart && (ids.size != lines.size || rows.size != lines.size)) return false
         checkoutSelection = SelectedPersonalCheckout(store.id, lines, rows)
+        selectedCoupon = null
         testOrderReceipt = null
         testOrderError = null
         return true
@@ -346,6 +380,7 @@ class AppState(
         testOrderReceipt = TestOrderReceipt(result.orderId, result.totalAmount, attempt.expectedAmount, result.status, result.duplicate)
         clearPendingTestOrder()
         checkoutSelection = null
+        selectedCoupon = null
         testOrderError = null
     }
 
@@ -362,8 +397,14 @@ class AppState(
             val selection = checkoutSelection ?: return
             if (!canOrderCheckout || branch == null || service == null || selection.amount <= 0 ||
                 selection.serverRows.size != selection.lines.size || draft.request.length > MAX_ORDER_REQUEST_LENGTH) return
+            if (selectedCoupon != null && !canApplyCheckoutCoupon(checkNotNull(selectedCoupon))) {
+                testOrderError = "쿠폰 사용 조건을 다시 확인해 주세요."
+                return
+            }
+            val discount = selectedCouponDiscount
             PendingTestOrder(TEST_ORDER_KEY_PREFIX + Uuid.random().toString(), branch.id, service.rpcPickupMode,
-                draft.request.trim(), selection.amount, selection.serverRows.toList(), selectedOnly = true)
+                draft.request.trim(), selection.amount - discount, selection.serverRows.toList(), selectedOnly = true,
+                userCouponId = selectedCoupon?.id, expectedDiscountAmount = discount)
         }
 
         testOrderBusy = true
@@ -404,7 +445,7 @@ class AppState(
             }
             val result = try {
                 if (attempt.selectedOnly) remote.createSelectedPersonalOrder(attempt.storeId, attempt.pickupMode,
-                    attempt.requestNote, attempt.idempotencyKey, attempt.cartRows)
+                    attempt.requestNote, attempt.idempotencyKey, attempt.cartRows, attempt.userCouponId)
                 else remote.createPersonalOrder(attempt.storeId, attempt.pickupMode,
                     attempt.requestNote, attempt.idempotencyKey)
             } catch (e: PostgrestRestException) {
@@ -414,6 +455,10 @@ class AppState(
                     testOrderError = when {
                         e.message.orEmpty().contains("재고가 부족") -> "재고가 부족해 주문할 수 없어요. 장바구니 수량을 확인해 주세요."
                         e.message.orEmpty().contains("주문할 수 없는 상태") -> "품절 또는 판매 중지된 메뉴가 있어요."
+                        e.message.orEmpty().contains("쿠폰") -> {
+                            selectedCoupon = null
+                            e.message ?: "쿠폰을 사용할 수 없어요."
+                        }
                         e.message.orEmpty().contains("장바구니") -> "장바구니 정보가 변경되었거나 주문할 수 없어요. 다시 확인해 주세요."
                         else -> "서버에서 주문을 거절했어요. 계정과 주문 정보를 다시 확인해 주세요."
                     }

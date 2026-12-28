@@ -51,8 +51,9 @@ internal fun sameSelectedServerRows(expected: List<ServerCartItem>, current: Lis
 /** Preserve the raw stored menu_id, selected_options and unit_price; server prices are authoritative. */
 internal fun selectedPersonalOrderParameters(
     userId: String, storeId: String, pickupMode: String, requestNote: String?,
-    idempotencyKey: String, rows: List<ServerCartItem>,
+    idempotencyKey: String, rows: List<ServerCartItem>, userCouponId: String? = null,
 ) = buildJsonObject {
+    require(userCouponId == null || userCouponId.isNotBlank())
     require(rows.isNotEmpty() && rows.map { it.id }.distinct().size == rows.size)
     require(rows.all { it.userId == userId && it.id.isNotBlank() && it.menuId.isNotBlank() &&
         it.quantity in 1..MAX_CART_QUANTITY && it.unitPrice >= 0 })
@@ -62,6 +63,7 @@ internal fun selectedPersonalOrderParameters(
     if (requestNote.isNullOrBlank()) put("p_request_note", JsonNull)
     else put("p_request_note", requestNote.trim())
     put("p_idempotency_key", idempotencyKey)
+    put("p_user_coupon_id", userCouponId?.let { JsonPrimitive(it) } ?: JsonNull)
     put("p_cart_item_ids", JsonArray(rows.map { JsonPrimitive(it.id) }))
     put("p_expected_cart_items", JsonArray(rows.map { row ->
         buildJsonObject {
