@@ -89,12 +89,13 @@ internal fun CheckoutCouponSummary(
     loading: Boolean,
     failed: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(shape)
             .background(Paper).border(1.dp, Hairline, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

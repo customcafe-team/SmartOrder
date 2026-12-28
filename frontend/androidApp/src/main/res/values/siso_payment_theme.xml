@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native widget host follows the shared Walnut/Paper palette; Toss owns its own payment UI. -->
+    <style name="SisoPaymentTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorAccent">#493A32</item>
+        <item name="colorPrimary">#493A32</item>
+        <item name="android:windowBackground">#FFFCF8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <color name="siso_payment_walnut">#493A32</color>
+    <color name="siso_payment_paper">#FFFCF8</color>
+    <color name="siso_payment_muted">#796E64</color>
+    <color name="siso_payment_hairline">#E3DAD0</color>
+    <color name="siso_payment_danger">#9C554A</color>
+</resources>

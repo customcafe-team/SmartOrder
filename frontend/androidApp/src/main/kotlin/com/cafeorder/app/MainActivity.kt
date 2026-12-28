@@ -12,8 +12,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val tossPresenter = AndroidTossPresenter(this)
         setContent {
-            App()
+            App(paymentPresenter = tossPresenter)
         }
     }
 }

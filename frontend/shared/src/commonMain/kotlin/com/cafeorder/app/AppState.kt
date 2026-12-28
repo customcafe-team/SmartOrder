@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import com.cafeorder.app.payment.PersonalPaymentCoordinator
 import com.cafeorder.app.repository.LocalCafeRepository
+import kotlinx.coroutines.delay
 import com.cafeorder.app.data.branchesByDistance
 import com.cafeorder.app.model.*
 import kotlinx.coroutines.CancellationException
@@ -51,6 +53,8 @@ class AppState(
     private val remoteOrders: OrderRepository? = null,
     val testOrdersEnabled: Boolean = false,
     private val couponNow: () -> Instant = { Clock.System.now() },
+    val tossPaymentsEnabled: Boolean = false,
+    tossClientKey: String = "",
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -123,7 +127,7 @@ class AppState(
 
     // Do not mutate an immutable in-flight/persisted attempt, even after its coupon expires.
     fun expireCheckoutCoupon(now: Instant = couponNow(), requireReview: Boolean = false): Boolean {
-        if (testOrderBusy || hasUnresolvedTestOrder) return false
+        if (testOrderBusy || hasUnresolvedOrder) return false
         val coupon = selectedCoupon ?: return false
         if (coupon.isWithinCouponWindow(couponSeoulTime(now))) return false
         selectedCoupon = null
@@ -147,7 +151,7 @@ class AppState(
 
     // Returning from payment or refreshing must not retain a used or changed coupon.
     fun reconcileCheckoutCoupons(coupons: List<UserCouponRow>) {
-        if (testOrderBusy || hasUnresolvedTestOrder) return
+        if (testOrderBusy || hasUnresolvedOrder) return
         if (expireCheckoutCoupon()) return
         val previous = selectedCoupon ?: return
         val latest = coupons.firstOrNull { it.id == previous.id }
@@ -358,9 +362,9 @@ class AppState(
         val live = cart.filter { it.key in selection.keys }
         return selection.matches(live, serverCartRows, selectedBranch?.id) && cartItemsOrderEligible(live)
     }
-    val canOrderCheckout: Boolean get() = !hasUnresolvedTestOrder && !cartBusy && checkoutStillMatches()
+    val canOrderCheckout: Boolean get() = !hasUnresolvedOrder && !cartBusy && checkoutStillMatches()
     val hasRemoteCart: Boolean get() = remoteOrders != null
-    val cartEditEligible: Boolean get() = !hasUnresolvedTestOrder && cartReady && (remoteOrders == null || (menuCatalogLoaded && !isLoadingMenus && menuLoadError == null))
+    val cartEditEligible: Boolean get() = !hasUnresolvedOrder && cartReady && (remoteOrders == null || (menuCatalogLoaded && !isLoadingMenus && menuLoadError == null))
     val canEditCart: Boolean get() = cartEditEligible && !cartBusy
     var cartReady by mutableStateOf(remoteOrders == null)
         private set
@@ -386,8 +390,65 @@ class AppState(
     var testOrderBusy by mutableStateOf(false)
         private set
 
+    val personalPayment = PersonalPaymentCoordinator(
+        repository, remoteOrders, tossPaymentsEnabled, tossClientKey,
+        onSettled = { paid ->
+            if (paid) checkoutSelection = null
+            selectedCoupon = null
+            couponPriceReviewRequired = !paid
+            // The server is authoritative. Do not remove cart rows locally.
+            while (cartBusy) delay(50)
+            refreshCart()
+            loadMenus()
+        },
+    )
+    val hasUnresolvedOrder: Boolean get() = hasUnresolvedTestOrder || personalPayment.unresolved
+
+    @OptIn(ExperimentalUuidApi::class)
+    suspend fun startPersonalPayment(draft: CheckoutDraft) {
+        if (!tossPaymentsEnabled || testOrdersEnabled || hasUnresolvedOrder) return
+        if (expireCheckoutCoupon(requireReview = true) || couponPriceReviewRequired) {
+            personalPayment.report("쿠폰 또는 주문 금액을 다시 확인해 주세요.")
+            return
+        }
+        val selection = checkoutSelection
+        val branch = checkoutBranch
+        val service = draft.serviceType
+        if (!canOrderCheckout || selection == null || branch == null || service == null ||
+            selection.amount <= 0 || selection.serverRows.size != selection.lines.size ||
+            draft.request.length > MAX_ORDER_REQUEST_LENGTH) {
+            personalPayment.report("장바구니, 매장 및 주문 정보를 다시 확인해 주세요.")
+            return
+        }
+        val coupon = selectedCoupon
+        val reason = coupon?.let { couponUnavailableReason(it) }
+        if (reason != null) {
+            personalPayment.report(reason)
+            return
+        }
+        val discount = coupon?.coupons?.discountAmount?.coerceAtMost(selection.amount) ?: 0
+        val customerKey = try { repository.tossCustomerKey() } catch (_: Exception) {
+            personalPayment.report("결제 정보를 저장할 수 없어요. 다시 시도해 주세요.")
+            return
+        }
+        val orderName = selection.lines.first().menu.name.take(75) +
+            if (selection.lines.size > 1) " 외 ${selection.lines.size - 1}건" else ""
+        personalPayment.begin(PendingPersonalPayment(
+            idempotencyKey = "pay-" + Uuid.random().toString(),
+            storeId = branch.id,
+            pickupMode = service.rpcPickupMode,
+            requestNote = draft.request.trim(),
+            expectedAmount = selection.amount - discount,
+            expectedDiscount = discount,
+            cartRows = selection.serverRows.toList(),
+            userCouponId = coupon?.id,
+            orderName = orderName,
+            customerKey = customerKey,
+        ))
+    }
+
     fun beginTestCheckout(): Boolean {
-        if (hasUnresolvedTestOrder || testOrderBusy || !canOrderCart) return false
+        if (hasUnresolvedOrder || testOrderBusy || !canOrderCart) return false
         val store = cartCheckoutBranch ?: return false
         val lines = selectedCartItems.toList()
         val ids = lines.mapNotNull { it.serverId }.toSet()
@@ -398,6 +459,7 @@ class AppState(
         couponPriceReviewRequired = false
         testOrderReceipt = null
         testOrderError = null
+        personalPayment.resetForCheckout()
         return true
     }
 
@@ -418,7 +480,7 @@ class AppState(
     @OptIn(ExperimentalUuidApi::class)
     suspend fun submitTestOrder(draft: CheckoutDraft) {
         val remote = remoteOrders ?: return
-        if (testOrderBusy || cartBusy || !testOrdersEnabled || restoredTestOrder.isFailure || testOrderReceipt != null) return
+        if (testOrderBusy || cartBusy || personalPayment.unresolved || !testOrdersEnabled || restoredTestOrder.isFailure || testOrderReceipt != null) return
 
         // On an ambiguous response, use the original attempt. Never replace its key with a new one.
         val existing = pendingTestOrder
@@ -592,7 +654,7 @@ class AppState(
 
     private suspend fun mutateServerCart(action: suspend (OrderRepository) -> Boolean): Boolean {
         val remote = remoteOrders ?: return false
-        if (!cartReady || cartBusy || hasUnresolvedTestOrder) return false
+        if (!cartReady || cartBusy || hasUnresolvedOrder) return false
         cartBusy = true
         cartMutating = true
         cartError = null
@@ -649,7 +711,7 @@ class AppState(
 
     /** Reorder always reviews current catalog, current store and the complete current cart. */
     internal val canPreparePersonalReorder: Boolean get() =
-        canUseMemberFeatures && remoteOrders != null && !hasUnresolvedTestOrder && !cartBusy
+        canUseMemberFeatures && remoteOrders != null && !hasUnresolvedOrder && !cartBusy
 
     private suspend fun refreshPersonalReorderPlan(remote: OrderRepository, order: HistoryOrder): PersonalReorderPlan? {
         loadBranches()
@@ -1016,7 +1078,7 @@ class AppState(
         return (stock - alreadyInCart).coerceIn(0L, MAX_CART_QUANTITY.toLong()).toInt()
     }
 
-    fun cartAddEligible(menu: MenuItem): Boolean = !hasUnresolvedTestOrder && cartReady && remainingStock(menu) > 0
+    fun cartAddEligible(menu: MenuItem): Boolean = !hasUnresolvedOrder && cartReady && remainingStock(menu) > 0
     fun canAddMenu(menu: MenuItem): Boolean = !cartBusy && cartAddEligible(menu)
 
     fun cartExclusiveNotice(item: ConfiguredCartItem): String? = item.menu.exclusiveStoreId?.let { id ->
@@ -1068,7 +1130,7 @@ class AppState(
             items.all { cartItemOrderProblem(it, items) == null }
 
     val cartOrderEligible: Boolean get() = cartItemsOrderEligible(selectedCartItems)
-    val canOrderCart: Boolean get() = !hasUnresolvedTestOrder && !cartBusy && cartOrderEligible
+    val canOrderCart: Boolean get() = !hasUnresolvedOrder && !cartBusy && cartOrderEligible
     val cartCheckoutBranch: Branch? get() = resolveCheckoutBranch(selectedCartItems, branches, selectedBranch)
 
     fun addConfiguredToCart(menu: MenuItem, options: MenuOptions, quantity: Int): Boolean {
