@@ -53,6 +53,7 @@ import com.cafeorder.app.ui.group.GroupMembershipFormScreen
 import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.CartSyncStatus
 import com.cafeorder.app.ui.main.CheckoutScreen
+import com.cafeorder.app.ui.main.CheckoutCouponScreen
 import com.cafeorder.app.ui.main.PaymentScreen
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.OrderHistory
@@ -231,7 +232,7 @@ fun App() {
         LaunchedEffect(state, sessionStatus == SessionStatus.Initializing, backStack.last(), state.currentTab, state.tabSelectionVersion, state.selectedBranch?.id, customerReady) {
             val route = backStack.last()
             if (customerReady && sessionStatus != SessionStatus.Initializing &&
-                (route == Route.BranchSelect || route == Route.MenuSearch || route == Route.Cart || route == Route.Checkout ||
+                (route == Route.BranchSelect || route == Route.MenuSearch || route == Route.Cart || route == Route.Checkout || route is Route.SeasonalDetail ||
                     (route == Route.Main && (state.currentTab == MainTab.MENU || state.currentTab == MainTab.STORE)))) {
                 state.loadMenus()
             }
@@ -405,7 +406,7 @@ fun App() {
         val hasTopBanner = (showFavoriteStatus && !state.favoritesBusy && state.favoritesError != null) ||
             (showCartStatus && state.hasRemoteCart && !state.cartBusy && state.cartError != null)
         val isDetailHost = (currentRoute == Route.Main && state.menuDetail != null) ||
-            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail
+            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail || currentRoute is Route.SeasonalDetail
         val drawBehindStatus = isDetailHost && detailWindow.isActive(currentRoute) && !hasTopBanner
         val safeInsets = WindowInsets.safeDrawing
         val detailTop = if (drawBehindStatus) safeInsets.asPaddingValues().calculateTopPadding() else 0.dp
@@ -450,11 +451,16 @@ fun App() {
                         Route.Coupons -> CouponsScreen(
                             onBack = ::pop,
                             onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
-                            onGoOrder = { state.currentTab = MainTab.MENU; pop() },
+                            onGoOrder = { state.selectMainTab(MainTab.MENU); reset(Route.Main) },
                         )
-                        is Route.SeasonalDetail -> SeasonalBannerDetailScreen(bannerId = (currentRoute as Route.SeasonalDetail).bannerId,
-                            onBack = ::pop,
-                            onCtaClick = { pop() },
+                        is Route.SeasonalDetail -> SeasonalBannerDetailScreen(
+                            bannerId = route.bannerId, state = state, onBack = ::pop,
+                            accountId = userId, accountReady = userId != null && customerReady,
+                            authLoading = sessionStatus == SessionStatus.Initializing,
+                            onLoginRequired = { if (auth == null) state.showFeedback("로그인 연결을 확인해 주세요.") else openAuth() },
+                            onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
+                            onOpenCouponWallet = { push(Route.Coupons) },
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
                             onClaimCoupon = { couponId -> auth?.claimCoupon(couponId) ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
                         )
                         Route.MenuSearch -> MenuSearchScreen(state,
@@ -569,7 +575,15 @@ fun App() {
                             state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,
                             onPayment = { push(Route.Payment) },
+                            onOpenCoupons = { push(Route.CheckoutCoupons) },
                             onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) })
+                        Route.CheckoutCoupons -> if (userId != null && customerReady) {
+                            CheckoutCouponScreen(state, onBack = ::pop,
+                                onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) })
+                        } else {
+                            MemberAccessScreen("쿠폰 선택", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         Route.Payment -> if (userId != null && customerReady) {
                             PaymentScreen(state, checkoutDraft, onBack = ::pop,
                                 onOpenHistory = { state.currentTab = MainTab.MY; reset(Route.Main); push(Route.OrderHistory) },

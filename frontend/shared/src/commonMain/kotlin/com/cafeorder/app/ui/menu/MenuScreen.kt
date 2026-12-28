@@ -377,7 +377,7 @@ private fun SearchGlyph(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CartIconButton(count: Int, onClick: () -> Unit) {
+internal fun CartIconButton(count: Int, onClick: () -> Unit) {
     // Material IconButton clips content to its round shape. The badge must
     // remain inside a rectangular tap target, with no clipping at the corners.
     Box(
@@ -418,9 +418,9 @@ private fun CartIconButton(count: Int, onClick: () -> Unit) {
 private fun SeasonalBannerCarousel(modifier: Modifier = Modifier, onBannerClick: (String) -> Unit) {
     val banners = remember {
         listOf(
-            HaruAsset.SEASONAL_1 to "싱그러운 여름 신메뉴 — Berry & Matcha Blossom",
-            HaruAsset.SEASONAL_2 to "시원한 코코넛 콜드브루 — Iced Coconut Cold Brew & Fruit Tart",
-            HaruAsset.SEASONAL_3 to "갓 구운 스콘과 향긋한 밀크티 — Warm Butter Scone & Earl Grey",
+            HaruAsset.SEASONAL_1 to "여름 추천 메뉴",
+            HaruAsset.SEASONAL_2 to "모닝 할인 이벤트 — 쿠폰 받기",
+            HaruAsset.SEASONAL_3 to "에이드와 디저트 추천 메뉴",
         )
     }
     val pagerState = rememberPagerState(pageCount = { banners.size })

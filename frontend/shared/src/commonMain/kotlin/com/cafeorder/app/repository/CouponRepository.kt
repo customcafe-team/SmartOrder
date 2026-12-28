@@ -1,5 +1,7 @@
 ﻿package com.cafeorder.app.repository
 
+import com.cafeorder.app.model.couponSeoulTime
+import com.cafeorder.app.model.isIssuedToday
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -53,13 +55,17 @@ class CouponRepository(
     }
 
     suspend fun loadMyCoupons(): Result<List<UserCouponRow>> = runCatching {
-        client.from("user_coupons")
+        val today = couponSeoulTime()
+        val rows = client.from("user_coupons")
             .select(
                 columns = Columns.raw(
                     "id, coupon_id, issued_date, used_at, used_order_id, coupons(id, title, discount_amount, min_order_amount, valid_start_hour, valid_end_hour, weekdays_only)"
                 )
-            )
-            .decodeList<UserCouponRow>()
-            .sortedByDescending { it.issuedDate }
+            ) {
+                filter { eq("issued_date", today.date) }
+            }.decodeList<UserCouponRow>()
+        // Recheck after the request, in case midnight passed while loading.
+        val current = couponSeoulTime()
+        rows.filter { it.isIssuedToday(current) }.sortedByDescending { it.issuedDate }
     }
 }

@@ -12,6 +12,7 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import kotlin.test.*
+import kotlin.time.Instant
 
 class SelectedPersonalOrderTest {
     private val owner = "account-a"
@@ -245,10 +246,73 @@ class SelectedPersonalOrderTest {
         assertNull(state.selectedCoupon)
     }
 
-    private suspend fun app(remote: FakeOrders, storage: MemoryStore = MemoryStore()): AppState {
+    @Test fun expiryOnCheckoutAutoRemovesCouponAndRestoresSelectedTotal() = immediate {
+        var now = Instant.parse("2026-12-28T01:59:59Z") // 10:59:59 KST
+        val state = app(FakeOrders(listOf(row, other)), couponNow = { now })
+        state.setCartItemSelected("server:${other.id}", false)
+        assertTrue(state.beginTestCheckout())
+        state.toggleCheckoutCoupon(coupon())
+        assertEquals(4000, state.payableCheckoutTotal)
+        now = Instant.parse("2026-12-28T02:00:00Z")
+        assertTrue(state.expireCheckoutCoupon())
+        assertNull(state.selectedCoupon)
+        assertEquals(5000, state.payableCheckoutTotal)
+        assertEquals(COUPON_TIME_UNAVAILABLE, state.feedback?.message)
+        assertFalse(state.canApplyCheckoutCoupon(coupon()))
+        assertTrue(state.acknowledgeCheckoutCouponPrice())
+    }
+
+    @Test fun expiryAtPaymentRequiresReviewBeforeSubmittingFullPrice() = immediate {
+        var now = Instant.parse("2026-12-28T01:59:59Z")
+        val remote = FakeOrders(listOf(row, other))
+        val state = app(remote, couponNow = { now })
+        state.setCartItemSelected("server:${other.id}", false)
+        assertTrue(state.beginTestCheckout())
+        state.toggleCheckoutCoupon(coupon())
+        assertTrue(state.acknowledgeCheckoutCouponPrice())
+        now = Instant.parse("2026-12-28T02:00:00Z")
+        state.submitTestOrder(draft)
+        assertNull(state.selectedCoupon)
+        assertTrue(state.couponPriceReviewRequired)
+        assertEquals(COUPON_TIME_UNAVAILABLE, state.testOrderError)
+        assertTrue(remote.selectedRequests.isEmpty())
+        state.submitTestOrder(draft)
+        assertTrue(remote.selectedRequests.isEmpty())
+        assertTrue(state.acknowledgeCheckoutCouponPrice())
+        state.submitTestOrder(draft)
+        assertNull(remote.couponIds.single())
+        assertEquals(5000, state.testOrderReceipt?.amount)
+        assertEquals(listOf(other), remote.rows)
+    }
+
+    @Test fun pendingCouponRetryKeepsOriginalCouponEvenAfterExpiry() = immediate {
+        val storage = MemoryStore()
+        var now = Instant.parse("2026-12-28T01:59:59Z")
+        val remote = FakeOrders(listOf(row, other)).apply { loseResponse = true }
+        val state = app(remote, storage, couponNow = { now })
+        state.setCartItemSelected("server:${other.id}", false)
+        assertTrue(state.beginTestCheckout())
+        state.toggleCheckoutCoupon(coupon())
+        state.submitTestOrder(draft)
+        val pending = assertNotNull(state.pendingTestOrder)
+        now = Instant.parse("2026-12-28T02:00:00Z")
+        val restarted = app(remote, storage, couponNow = { now })
+        assertFalse(restarted.expireCheckoutCoupon(requireReview = true))
+        assertEquals(pending, restarted.pendingTestOrder)
+        restarted.submitTestOrder(CheckoutDraft())
+        assertEquals(listOf("uc-one"), remote.couponIds)
+        assertEquals(4000, restarted.testOrderReceipt?.amount)
+        assertTrue(restarted.testOrderReceipt?.duplicate == true)
+    }
+
+    private suspend fun app(
+        remote: FakeOrders,
+        storage: MemoryStore = MemoryStore(),
+        couponNow: () -> Instant = { Instant.parse("2026-12-28T00:00:00Z") },
+    ): AppState {
         val state = AppState(repository = LocalCafeRepository.forAccount(storage, owner),
             fetchRemoteMenus = { listOf(source, target, soldOut) },
-            fetchRemoteBranches = { listOf(store) }, remoteOrders = remote, testOrdersEnabled = true)
+            fetchRemoteBranches = { listOf(store) }, remoteOrders = remote, testOrdersEnabled = true, couponNow = couponNow)
         state.loadBranches()
         state.loadMenus()
         state.refreshCart()
