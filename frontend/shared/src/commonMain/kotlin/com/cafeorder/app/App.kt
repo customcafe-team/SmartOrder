@@ -1,4 +1,4 @@
-package com.cafeorder.app
+﻿package com.cafeorder.app
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -65,6 +65,8 @@ import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.menu.MenuSearchScreen
+import com.cafeorder.app.ui.menu.SeasonalBannerDetailScreen
+import com.cafeorder.app.ui.profile.CouponsScreen
 import com.cafeorder.app.ui.menu.MenuDetailWindowState
 import com.cafeorder.app.ui.menu.LocalMenuDetailWindow
 import com.cafeorder.app.ui.menu.LocalMenuDetailHost
@@ -426,6 +428,16 @@ fun App() {
                             },
                             onLoginRequired = ::openAuth,
                         )
+                        Route.Coupons -> CouponsScreen(
+                            onBack = ::pop,
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
+                            onGoOrder = { state.currentTab = MainTab.MENU; pop() },
+                        )
+                        is Route.SeasonalDetail -> SeasonalBannerDetailScreen(bannerId = (currentRoute as Route.SeasonalDetail).bannerId,
+                            onBack = ::pop,
+                            onCtaClick = { pop() },
+                            onClaimCoupon = { couponId -> auth?.claimCoupon(couponId) ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
+                        )
                         Route.MenuSearch -> MenuSearchScreen(state,
                             onBack = ::pop, onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
                             onLoginRequired = ::openAuth)
@@ -441,6 +453,8 @@ fun App() {
                             onJoinGroup = { groupDirectory?.let { push(Route.GroupJoin(it.ownerId)) } },
                             onChangeBranch = { push(Route.BranchSelect) },
                             onOpenMenuSearch = { state.menuQuery = ""; state.retainSelectedBranch(); push(Route.MenuSearch) },
+                            onOpenSeasonalBanner = { bannerId -> push(Route.SeasonalDetail(bannerId)) },
+                            onOpenCoupons = { push(Route.Coupons) },
                             accountProfile = profile,
                             profileLoading = profileLoading,
                             profileError = profileError,
@@ -531,9 +545,11 @@ fun App() {
                                 push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Checkout)
                             }
                         })
-                        Route.Checkout -> CheckoutScreen(state, checkoutDraft,
+                        Route.Checkout -> CheckoutScreen(
+                            state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,
-                            onPayment = { push(Route.Payment) })
+                            onPayment = { push(Route.Payment) },
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) })
                         Route.Payment -> if (userId != null && customerReady) {
                             PaymentScreen(state, checkoutDraft, onBack = ::pop,
                                 onOpenHistory = { state.currentTab = MainTab.MY; reset(Route.Main); push(Route.OrderHistory) },
@@ -624,3 +640,12 @@ fun App() {
         }
     }
 }
+
+
+
+
+
+
+
+
+
