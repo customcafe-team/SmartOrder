@@ -42,7 +42,7 @@ fun CheckoutScreen(
     onPayment: () -> Unit,
 ) {
     val branch = state.checkoutBranch
-    val ready = state.canOrderCart && branch != null && draft.serviceType != null
+    val ready = state.canOrderCheckout && branch != null && draft.serviceType != null
     Box(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("주문하기", onBack)
@@ -88,7 +88,7 @@ fun CheckoutScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("주문 메뉴", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text("${state.cartCount}개", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text("${state.checkoutCount}개", color = Muted, style = MaterialTheme.typography.labelMedium)
                     }
                     CheckoutMenuSummary(state)
                 }
@@ -121,14 +121,14 @@ fun CheckoutScreen(
                 Modifier.fillMaxWidth().background(Paper).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!state.canOrderCart || branch == null) {
-                    Text("장바구니와 매장 상태를 다시 확인해 주세요.", color = Muted,
+                if (!state.canOrderCheckout || branch == null) {
+                    Text("선택한 메뉴 또는 매장 정보가 변경되었어요. 장바구니에서 다시 확인해 주세요.", color = Muted,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("총 주문 금액",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Muted)
-                    Text(state.cartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
+                    Text(state.checkoutTotal.toWon(), style = MaterialTheme.typography.titleLarge)
                 }
                 Button(
                     onClick = onPayment, enabled = ready,
@@ -147,8 +147,8 @@ fun CheckoutScreen(
 /** A read-only compact review: no cart mutations or independent price calculations. */
 @Composable
 private fun CheckoutMenuSummary(state: AppState) {
-    var expanded by remember(state.cart.map { it.key }) { mutableStateOf(false) }
-    val visibleItems = if (expanded) state.cart.toList() else state.cart.take(3)
+    var expanded by remember(state.checkoutItems.map { it.key }) { mutableStateOf(false) }
+    val visibleItems = if (expanded) state.checkoutItems else state.checkoutItems.take(3)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         visibleItems.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = Hairline)
@@ -171,7 +171,7 @@ private fun CheckoutMenuSummary(state: AppState) {
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (state.cart.size > 3) {
+        if (state.checkoutItems.size > 3) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -201,7 +201,7 @@ fun PaymentScreen(
     val receipt = state.testOrderReceipt
     val attempt = state.pendingTestOrder
     val busy = state.testOrderBusy
-    val amount = attempt?.expectedAmount ?: state.cartTotal
+    val amount = attempt?.expectedAmount ?: state.checkoutTotal
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(if (state.testOrdersEnabled) "테스트 주문" else "결제",
@@ -245,6 +245,11 @@ fun PaymentScreen(
                         Text(draft.request)
                     }
                 }
+                if (!busy && attempt == null && !state.hasUnresolvedTestOrder && !state.canOrderCheckout &&
+                    state.testOrderError == null && state.testOrdersEnabled) {
+                    Text("선택한 메뉴 또는 매장 정보가 변경되었어요. 장바구니에서 다시 확인해 주세요.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 state.testOrderError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
@@ -260,11 +265,11 @@ fun PaymentScreen(
                 Text("테스트 주문 금액 ${amount.toWon()}", style = MaterialTheme.typography.titleLarge)
                 Button(onClick = { scope.launch { state.submitTestOrder(draft) } },
                     enabled = !busy && !state.cartBusy &&
-                        (attempt != null || (!state.hasUnresolvedTestOrder && state.canOrderCart && state.checkoutBranch != null && draft.serviceType != null)),
+                        (attempt != null || (!state.hasUnresolvedTestOrder && state.canOrderCheckout && state.checkoutBranch != null && draft.serviceType != null)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(8.dp)) {
                     Text(if (busy) "주문 확인 중…" else if (attempt != null) "이전 주문 결과 다시 확인" else "테스트 주문 확정")
                 }
-                if (state.testOrderError != null && !state.hasUnresolvedTestOrder) {
+                if (!state.hasUnresolvedTestOrder && (state.testOrderError != null || (!busy && !state.canOrderCheckout))) {
                     OutlinedButton(onClick = onOpenCart, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp)) { Text("장바구니 다시 확인") }
                 }
@@ -283,7 +288,7 @@ fun PaymentScreen(
 
 @Composable
 private fun OrderSummary(state: AppState) {
-    state.cart.forEach { item ->
+    state.checkoutItems.forEach { item ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("${item.menu.name} × ${item.quantity}", style = MaterialTheme.typography.titleMedium)

@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.menu
 
 import androidx.compose.foundation.clickable
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import com.cafeorder.app.model.MenuItem
@@ -24,6 +25,7 @@ import com.cafeorder.app.ui.components.PageLoadingRing
 import com.cafeorder.app.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -138,7 +140,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp).heightIn(min = 44.dp),
+                    Modifier.fillMaxWidth().padding(start = CompactListGutter, end = 10.dp).heightIn(min = 44.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BranchDropdown(state, onChangeBranch, Modifier.weight(1f))
@@ -157,13 +159,13 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 }
 
                 if (!state.isLoadingBranches && state.branchLoadError != null) {
-                    Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = 20.dp), color = Muted)
+                    Text(state.branchLoadError.orEmpty(), Modifier.padding(horizontal = CompactListGutter), color = Muted)
                     TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
                 } else if (!state.isLoadingBranches && state.selectedBranch?.isOpen == false) {
-                    Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = 20.dp), color = Muted)
+                    Text("영업 종료 · 메뉴 조회만 가능", Modifier.padding(horizontal = CompactListGutter), color = Muted)
                 }
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = CompactListGutter, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(state.categories, key = { it.id }) { c ->
@@ -178,7 +180,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    contentPadding = PaddingValues(start = CompactListGutter, end = CompactListGutter, bottom = 8.dp),
                 ) {
                     if (state.isLoadingMenus) {
                         // The shared centered loading ring is the only loading indicator.
@@ -219,6 +221,8 @@ fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit
     val query = state.menuQuery
     var detailId by remember { mutableStateOf<String?>(null) }
     val detail = state.menus.firstOrNull { it.id == detailId }
+    RegisterBackPreviewPage("menu-search" to detail?.id, if (detail != null) "menu-search" to null else null)
+    val resultsState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var refreshing by remember(state) { mutableStateOf(false) }
     val loading = refreshing || state.isLoadingMenus || state.isLoadingBranches ||
@@ -260,19 +264,19 @@ fun MenuSearchScreen(state: AppState, onBack: () -> Unit, onOpenCart: () -> Unit
                 CartIconButton(state.cartCount, onOpenCart)
             }
             state.selectedBranch?.let { branch ->
-                Text(branch.name, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                Text(branch.name, Modifier.padding(horizontal = CompactListGutter, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium, color = Muted)
             }
             when {
                 state.isLoadingMenus && state.menus.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center) { PageLoadingRing() }
-                state.menuLoadError != null -> Column(Modifier.padding(20.dp)) {
+                state.menuLoadError != null -> Column(Modifier.padding(horizontal = CompactListGutter, vertical = 20.dp)) {
                     Text(state.menuLoadError.orEmpty(), color = Muted)
                     TextButton(onClick = { scope.launch { state.loadMenus() } }) { Text("다시 시도") }
                 }
                 query.isNotBlank() -> {
                     val results = state.searchMenus(query)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), state = resultsState, contentPadding = PaddingValues(horizontal = CompactListGutter)) {
                         if (results.isEmpty()) item { Text("검색 결과가 없어요.", Modifier.padding(vertical = 20.dp), color = Muted) }
                         items(results, key = { it.id }) { menu ->
                             CustomerMenuRow(

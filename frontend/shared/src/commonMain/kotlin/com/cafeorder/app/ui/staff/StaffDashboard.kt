@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.staff
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -75,6 +76,8 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     var selectedMenu by remember(repository) { mutableStateOf<MenuItem?>(null) }
     var selectedOrder by remember(repository) { mutableStateOf<StaffOrder?>(null) }
     val detailOpen = selectedMenu != null || selectedOrder != null
+    RegisterBackPreviewPage(Triple(tab, selectedMenu?.id, selectedOrder?.id),
+        if (detailOpen) Triple(tab, null, null) else null)
     var wasDetailOpen by remember(repository) { mutableStateOf(detailOpen) }
     SideEffect { wasDetailOpen = detailOpen }
     LaunchedEffect(repository, revision, tab) {
@@ -98,6 +101,7 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     Column(Modifier.fillMaxSize().background(Paper)) {
         PageMotion(
             pageKey = Triple(tab, selectedMenu?.id, selectedOrder?.id),
+            retainPageState = true, stateOwner = repository,
             direction = when {
                 detailOpen -> PageMotionDirection.FORWARD
                 wasDetailOpen -> PageMotionDirection.BACK

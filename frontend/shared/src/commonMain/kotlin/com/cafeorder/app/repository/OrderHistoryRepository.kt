@@ -284,6 +284,8 @@ class OrderHistoryRepository internal constructor(
                         optionLabel = historyOptionsLabel(line.selectedOptions),
                         quantity = line.quantity,
                         lineAmount = line.lineAmount.takeIf { it >= 0 },
+                        menuId = line.menuId,
+                        selectedOptions = line.selectedOptions,
                     )
                 },
             )

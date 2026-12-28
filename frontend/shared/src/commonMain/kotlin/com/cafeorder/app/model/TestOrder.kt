@@ -13,10 +13,13 @@ data class PendingTestOrder(
     val requestNote: String,
     val expectedAmount: Int,
     val cartRows: List<ServerCartItem>,
+    // Older persisted attempts must still retry the original all-cart RPC.
+    val selectedOnly: Boolean = false,
 ) {
     fun matches(rows: List<ServerCartItem>, amount: Int, branchId: String?): Boolean =
         branchId == storeId && amount == expectedAmount &&
-            cartRows.sortedBy { it.id } == rows.sortedBy { it.id }
+            (if (selectedOnly) sameSelectedServerRows(cartRows, rows)
+            else cartRows.sortedBy { it.id } == rows.sortedBy { it.id })
 }
 
 data class TestOrderReceipt(

@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.branch
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -53,6 +54,7 @@ fun BranchSelectScreen(
 ) {
     var query by remember(state) { mutableStateOf("") }
     var searching by remember(state) { mutableStateOf(false) }
+    RegisterBackPreviewPage("branch-search" to searching, if (searching) "branch-search" to false else null)
     var recent by remember(state) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var refreshing by remember(state) { mutableStateOf(false) }
@@ -177,7 +179,7 @@ fun BranchSelectScreen(
                 }
             }
             if (!searching) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = CardListGutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StoreTab(if (state.currentLocation != null || state.locationEnabled) "가까운 매장" else "전체 매장",
                         !recent, Modifier.weight(1f)) { recent = false }
                     StoreTab("최근 주문", recent, Modifier.weight(1f)) { recent = true }
@@ -191,7 +193,7 @@ fun BranchSelectScreen(
                     if (!state.isLoadingBranches) TextButton(onClick = { scope.launch { state.loadBranches() } }) { Text("다시 시도") }
                 }
             } else if (searching && query.isBlank()) {
-                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = CardListGutter)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("최근 검색어", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         if (state.storeSearchHistory.isNotEmpty())
@@ -215,7 +217,7 @@ fun BranchSelectScreen(
             } else {
                 if (!searching && !recent) {
                     if (state.currentLocation == null) Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = CardListGutter, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(if (state.locationEnabled) "위치 확인 전 · 전체 매장 표시" else "위치 기반 정렬 꺼짐",
@@ -255,7 +257,7 @@ fun BranchSelectScreen(
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(start = CardListGutter, end = CardListGutter, top = 6.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(results, key = { it.id }) { branch ->
                             BranchCard(branch, state.currentLocation, branch.id == state.selectedBranch?.id,
@@ -275,7 +277,7 @@ fun BranchSelectScreen(
 private fun StoreListHint(text: String) {
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CardListGutter, vertical = 6.dp),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodySmall,
         color = Muted,

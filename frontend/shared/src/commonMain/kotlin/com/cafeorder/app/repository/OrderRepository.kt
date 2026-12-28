@@ -6,6 +6,7 @@ import com.cafeorder.app.model.MenuOptions
 import com.cafeorder.app.model.ServerCartItem
 import com.cafeorder.app.model.TEST_ORDER_KEY_PREFIX
 import com.cafeorder.app.model.toCartJson
+import com.cafeorder.app.model.selectedPersonalOrderParameters
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
@@ -34,6 +35,13 @@ interface OrderRepository {
         pickupMode: String,
         requestNote: String?,
         idempotencyKey: String,
+    ): CreatedOrderResult
+    suspend fun createSelectedPersonalOrder(
+        storeId: String,
+        pickupMode: String,
+        requestNote: String?,
+        idempotencyKey: String,
+        expectedRows: List<ServerCartItem>,
     ): CreatedOrderResult
     suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult?
 }
@@ -171,6 +179,25 @@ class SupabaseOrderRepository(
             status = result.status,
             duplicate = result.duplicate,
         )
+    }
+
+    override suspend fun createSelectedPersonalOrder(
+        storeId: String,
+        pickupMode: String,
+        requestNote: String?,
+        idempotencyKey: String,
+        expectedRows: List<ServerCartItem>,
+    ): CreatedOrderResult {
+        requireOwnSession()
+        check(CafeSupabaseConfig.testOrdersEnabled) { "Development test orders disabled" }
+        require(storeId.isNotBlank() && pickupMode in setOf("STORE", "PICKUP") && idempotencyKey.startsWith(TEST_ORDER_KEY_PREFIX))
+        val result = client.postgrest.rpc(
+            function = "create_selected_personal_order",
+            parameters = selectedPersonalOrderParameters(userId, storeId, pickupMode, requestNote, idempotencyKey, expectedRows),
+        ).decodeAs<CreatePersonalOrderRpcResult>()
+        requireOwnSession()
+        check(result.orderId.isNotBlank() && result.totalAmount > 0)
+        return CreatedOrderResult(result.orderId, result.totalAmount, result.status, result.duplicate)
     }
 
     override suspend fun findPersonalOrder(storeId: String, idempotencyKey: String): CreatedOrderResult? {
