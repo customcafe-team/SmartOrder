@@ -28,6 +28,7 @@ class LocalCafeRepository(
                 private fun scopedKey(key: String) = if (key == "branch") key else "$prefix.$key"
                 override fun read(key: String): String? = storage.read(scopedKey(key))
                 override fun write(key: String, value: String) = storage.write(scopedKey(key), value)
+                override fun writeDurable(key: String, value: String) = storage.writeDurable(scopedKey(key), value)
             }
             return LocalCafeRepository(scoped, accountScoped = true, accountId = userId)
         }
@@ -145,6 +146,32 @@ class LocalCafeRepository(
         check(accountScoped && accountId != null)
         check(attempt == null || attempt.cartRows.all { it.userId == accountId })
         checkNotNull(storage).write("pending_test_order", attempt?.let { Json.encodeToString(it) }.orEmpty())
+    }
+
+    // Account-scoped sandbox recovery data. Never store a card number or a server secret.
+    fun loadPendingPersonalPayment(): PendingPersonalPayment? {
+        if (!accountScoped || accountId == null) return null
+        val value = storage?.read("pending_personal_payment").orEmpty()
+        return if (value.isBlank()) null else Json.decodeFromString<PendingPersonalPayment>(value)
+            .also { it.validate(); check(it.cartRows.all { row -> row.userId == accountId }) }
+    }
+
+    fun savePendingPersonalPayment(attempt: PendingPersonalPayment?) {
+        check(accountScoped && accountId != null)
+        attempt?.let { it.validate(); check(it.cartRows.all { row -> row.userId == accountId }) }
+        checkNotNull(storage).writeDurable("pending_personal_payment", attempt?.let { Json.encodeToString(it) }.orEmpty())
+    }
+
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    fun tossCustomerKey(): String {
+        check(accountScoped && accountId != null)
+        val store = checkNotNull(storage)
+        val existing = store.read("toss_customer_key")
+        if (!existing.isNullOrBlank()) {
+            check(Regex("[A-Za-z0-9_=.@-]{22,255}").matches(existing))
+            return existing
+        }
+        return kotlin.uuid.Uuid.random().toString().also { store.writeDurable("toss_customer_key", it) }
     }
 
     fun loadGroupNickname(groupId: String, userId: String): String? =

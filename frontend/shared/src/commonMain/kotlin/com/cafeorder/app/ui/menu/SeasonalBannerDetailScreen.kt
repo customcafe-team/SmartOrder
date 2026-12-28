@@ -1,310 +1,418 @@
 package com.cafeorder.app.ui.menu
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.model.COUPON_TIME_UNAVAILABLE
-import com.cafeorder.app.model.couponHoursLabel
 import com.cafeorder.app.model.couponSeoulTime
-import com.cafeorder.app.model.hasBeenRedeemed
-import com.cafeorder.app.model.isWithinCouponWindow
 import com.cafeorder.app.model.isCouponTimeRejection
-import com.cafeorder.app.model.seasonalRecommendations
 import com.cafeorder.app.repository.ClaimCouponResult
 import com.cafeorder.app.repository.UserCouponRow
-import com.cafeorder.app.ui.components.HaruAsset
-import com.cafeorder.app.ui.components.HaruImage
-import com.cafeorder.app.ui.components.LoadingRingOverlay
-import com.cafeorder.app.ui.components.RegisterBackPreviewPage
+import com.cafeorder.app.ui.components.BackNavigationButton
+import com.cafeorder.app.shared.generated.resources.Res
+import com.cafeorder.app.shared.generated.resources.haru_seasonal1_detail
+import com.cafeorder.app.shared.generated.resources.haru_seasonal2_detail
+import com.cafeorder.app.shared.generated.resources.haru_seasonal3_detail
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.imageResource
 import com.cafeorder.app.ui.components.ScreenHeader
-import com.cafeorder.app.ui.components.rememberCouponNow
 import com.cafeorder.app.ui.components.toWon
-import com.cafeorder.app.ui.theme.*
+import com.cafeorder.app.ui.theme.Muted
+import com.cafeorder.app.ui.theme.Paper
+import com.cafeorder.app.ui.theme.Walnut
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlin.math.exp
 
 private const val MORNING_COUPON_ID = "MORNING_1000"
+internal const val ALREADY_DOWNLOADED_COUPON = "이미 다운받은 쿠폰입니다."
+
+private data class SeasonalPoster(val title: String, val image: DrawableResource, val orderLabel: String? = null)
+
+private val seasonalPosters = mapOf(
+    "seasonal_1" to SeasonalPoster("여름 신메뉴 이야기", Res.drawable.haru_seasonal1_detail, "신메뉴 주문하러 가기"),
+    "seasonal_2" to SeasonalPoster("모닝 할인 이벤트", Res.drawable.haru_seasonal2_detail),
+    "seasonal_3" to SeasonalPoster("여름 에이드 페어링", Res.drawable.haru_seasonal3_detail, "추천 메뉴 주문하러 가기"),
+)
+
+internal fun hasMorningCouponToday(rows: List<UserCouponRow>, today: String): Boolean =
+    rows.any { it.couponId == MORNING_COUPON_ID && it.issuedDate == today }
+
+internal fun morningCouponFeedback(result: ClaimCouponResult, today: String): String =
+    when {
+        result.couponId != MORNING_COUPON_ID || result.issuedDate != today ->
+            "쿠폰 발급 정보를 다시 확인해 주세요."
+        result.alreadyClaimed || result.used -> ALREADY_DOWNLOADED_COUPON
+        else -> "${result.discountAmount.toWon()} 할인 쿠폰이 발급되었어요."
+    }
 
 @Composable
 fun SeasonalBannerDetailScreen(
     bannerId: String,
     state: AppState,
     onBack: () -> Unit,
+    onGoOrder: () -> Unit,
+    bottomInset: Dp,
     accountId: String?,
     accountReady: Boolean,
     authLoading: Boolean,
     onLoginRequired: () -> Unit,
-    onOpenCart: () -> Unit,
-    onOpenCouponWallet: () -> Unit,
     onLoadCoupons: suspend () -> Result<List<UserCouponRow>>,
     onClaimCoupon: suspend (String) -> Result<ClaimCouponResult>,
 ) {
-    when (bannerId) {
-        "seasonal_2" -> MorningCouponEvent(
-            state, onBack, accountId, accountReady, authLoading, onLoginRequired,
-            onOpenCouponWallet, onLoadCoupons, onClaimCoupon,
-        )
-        "seasonal_1", "seasonal_3" -> SeasonalStoreMenus(state, bannerId, onBack, onLoginRequired, onOpenCart)
-        else -> Column(Modifier.fillMaxSize().background(Paper)) {
+    val poster = seasonalPosters[bannerId]
+    val scope = rememberCoroutineScope()
+    var claiming by remember(accountId, bannerId) { mutableStateOf(false) }
+    // Cache only a confirmed issuance, scoped to this account and KST date.
+    var issuedDate by remember(accountId, bannerId) { mutableStateOf<String?>(null) }
+
+    fun claimFromPoster() {
+        if (claiming || authLoading) return
+        if (accountId == null) {
+            onLoginRequired()
+            return
+        }
+        if (!accountReady) {
+            state.showFeedback("계정 정보를 확인 중이에요. 잠시 후 다시 시도해 주세요.")
+            return
+        }
+        if (issuedDate == couponSeoulTime().date) {
+            state.showFeedback(ALREADY_DOWNLOADED_COUPON)
+            return
+        }
+        claiming = true
+        scope.launch {
+            try {
+                // Check existing coupons even outside the morning usage window.
+                // The server remains the authority for new coupon issuance.
+                val existing = onLoadCoupons()
+                currentCoroutineContext().ensureActive()
+                val today = couponSeoulTime().date
+                if (hasMorningCouponToday(existing.getOrNull().orEmpty(), today)) {
+                    issuedDate = today
+                    state.showFeedback(ALREADY_DOWNLOADED_COUPON)
+                    return@launch
+                }
+                val result = onClaimCoupon(MORNING_COUPON_ID)
+                currentCoroutineContext().ensureActive()
+                result.onSuccess { issued ->
+                    val responseDay = couponSeoulTime().date
+                    if (issued.couponId == MORNING_COUPON_ID && issued.issuedDate == responseDay) {
+                        issuedDate = responseDay
+                    }
+                    state.showFeedback(morningCouponFeedback(issued, responseDay))
+                }.onFailure {
+                    state.showFeedback(
+                        if (isCouponTimeRejection(it.message, true)) COUPON_TIME_UNAVAILABLE
+                        else "쿠폰 발급에 실패했어요. 다시 시도해 주세요."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                state.showFeedback("쿠폰 발급 상태를 확인하지 못했어요. 다시 시도해 주세요.")
+            } finally {
+                claiming = false
+            }
+        }
+    }
+
+    if (poster == null) {
+        Column(Modifier.fillMaxSize().background(Paper)) {
             ScreenHeader("이벤트", onBack)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("이벤트 정보를 확인할 수 없어요.", color = Muted)
             }
         }
-    }
-}
-
-@Composable
-private fun MorningCouponEvent(
-    state: AppState,
-    onBack: () -> Unit,
-    accountId: String?,
-    accountReady: Boolean,
-    authLoading: Boolean,
-    onLoginRequired: () -> Unit,
-    onOpenCouponWallet: () -> Unit,
-    onLoadCoupons: suspend () -> Result<List<UserCouponRow>>,
-    onClaimCoupon: suspend (String) -> Result<ClaimCouponResult>,
-) {
-    val now = rememberCouponNow()
-    val time = couponSeoulTime(now)
-    val today = time.date
-    val scope = rememberCoroutineScope()
-    var owned by remember(accountId) { mutableStateOf<UserCouponRow?>(null) }
-    var claimResult by remember(accountId) { mutableStateOf<ClaimCouponResult?>(null) }
-    var checking by remember(accountId, today) { mutableStateOf(accountReady) }
-    var claiming by remember(accountId) { mutableStateOf(false) }
-
-    LaunchedEffect(accountId, accountReady, today) {
-        if (accountReady && accountId != null) {
-            checking = true
-            val result = onLoadCoupons()
-            currentCoroutineContext().ensureActive()
-            result.onSuccess { rows ->
-                owned = rows.firstOrNull { it.couponId == MORNING_COUPON_ID && it.issuedDate == today }
-            }
-            checking = false
-        } else {
-            owned = null
-            checking = false
-        }
-    }
-
-    val currentResult = claimResult?.takeIf { it.issuedDate == today && it.couponId == MORNING_COUPON_ID }
-    val currentCoupon = owned?.takeIf { it.issuedDate == today && it.couponId == MORNING_COUPON_ID }
-    val received = currentCoupon != null || currentResult != null
-    val used = currentCoupon?.hasBeenRedeemed() == true || currentResult?.used == true
-    val info = currentCoupon?.coupons
-    // The event's confirmed campaign copy is used before issuance. Once available,
-    // use the actual coupon definition/claim response, never a fabricated set or price.
-    val discount = info?.discountAmount ?: currentResult?.discountAmount ?: 1000
-    val hours = info?.couponHoursLabel() ?: "평일 08:00 ~ 11:00 사용 가능"
-    val outOfTime = currentCoupon?.let { !it.isWithinCouponWindow(time) }
-        ?: (!time.isWeekday || time.hour !in 8 until 11)
-
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        ScreenHeader("모닝 할인 이벤트", if (claiming) null else onBack)
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            // Keep only the original photograph's upper area. The old printed coupon button
-            // and its embedded terms are below this crop and are intentionally not controls.
-            HaruImage(
-                asset = HaruAsset.SEASONAL_2_DETAIL,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.9f),
-                contentDescription = "커피와 크루아상 이미지",
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-            )
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${discount.toWon()} 할인 쿠폰", style = MaterialTheme.typography.headlineSmall,
-                        color = Walnut, fontWeight = FontWeight.Bold)
-                    Text("평일 아침, 스마트오더로 주문할 때", style = MaterialTheme.typography.bodyMedium, color = Muted)
-                }
-                HorizontalDivider(color = Hairline)
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    CouponEventCondition("사용 시간", hours.removeSuffix(" 사용 가능"))
-                    CouponEventCondition("사용 기간", "발급 당일")
-                    info?.let { CouponEventCondition("최소 주문", it.minOrderAmount.toWon()) }
-                    CouponEventCondition("사용 방법", "주문하기에서 쿠폰 적용")
-                }
-                if (received) {
-                    Text(if (used) "오늘 받은 쿠폰을 이미 사용했어요." else "오늘 쿠폰을 발급받았어요.",
-                        color = Walnut, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                if (!used && outOfTime) {
-                    Text(COUPON_TIME_UNAVAILABLE, color = Danger, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        HorizontalDivider(color = Hairline)
-        Column(Modifier.fillMaxWidth().background(Paper).padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(
-                onClick = {
-                    when {
-                        received -> onOpenCouponWallet()
-                        accountId == null -> onLoginRequired()
-                        accountReady -> scope.launch {
-                            claiming = true
-                            try {
-                                val result = onClaimCoupon(MORNING_COUPON_ID)
-                                currentCoroutineContext().ensureActive()
-                                result.onSuccess { issued ->
-                                    if (issued.couponId != MORNING_COUPON_ID || issued.issuedDate != couponSeoulTime().date) {
-                                        state.showFeedback("쿠폰 발급 정보를 다시 확인해 주세요.")
-                                    } else {
-                                        claimResult = issued
-                                        state.showFeedback(when {
-                                            issued.used -> "오늘 받은 쿠폰을 이미 사용했어요."
-                                            issued.alreadyClaimed -> "이미 오늘 발급받은 쿠폰이 있어요."
-                                            else -> "${issued.discountAmount.toWon()} 할인 쿠폰이 발급되었어요."
-                                        })
-                                        val latest = onLoadCoupons()
-                                        currentCoroutineContext().ensureActive()
-                                        latest.onSuccess { rows ->
-                                            owned = rows.firstOrNull { it.couponId == MORNING_COUPON_ID &&
-                                                it.issuedDate == couponSeoulTime().date }
-                                        }
-                                    }
-                                }.onFailure {
-                                    state.showFeedback(if (isCouponTimeRejection(it.message, true)) COUPON_TIME_UNAVAILABLE
-                                        else "쿠폰 발급에 실패했어요. 다시 시도해 주세요.")
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                state.showFeedback("쿠폰 발급 상태를 확인하지 못했어요. 다시 시도해 주세요.")
-                            } finally {
-                                claiming = false
-                            }
-                        }
-                    }
-                },
-                enabled = !claiming && !checking && !authLoading && (accountId == null || accountReady),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Text(when {
-                    claiming -> "발급 중…"
-                    checking || authLoading || (accountId != null && !accountReady) -> "확인 중…"
-                    received -> "쿠폰함 보기"
-                    accountId == null -> "로그인하고 쿠폰 받기"
-                    else -> "쿠폰 받기"
-                }, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CouponEventCondition(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
-        Text(value, color = Walnut, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SeasonalStoreMenus(
-    state: AppState,
-    bannerId: String,
-    onBack: () -> Unit,
-    onLoginRequired: () -> Unit,
-    onOpenCart: () -> Unit,
-) {
-    val branch = state.selectedBranch
-    val recommendations = seasonalRecommendations(state.menus, branch?.id, bannerId)
-    var detailId by remember(state, bannerId) { mutableStateOf<String?>(null) }
-    val detail = state.menus.firstOrNull { menu ->
-        menu.id == detailId && branch != null &&
-            (menu.storeId == branch.id || menu.storeId == null) &&
-            (menu.exclusiveStoreId == null || menu.exclusiveStoreId == branch.id)
-    }
-    LaunchedEffect(detailId, detail?.id) { if (detailId != null && detail == null) detailId = null }
-    RegisterBackPreviewPage("seasonal:$bannerId" to detail?.id, if (detail != null) "seasonal:$bannerId" to null else null)
-    if (detail != null) {
-        MenuDetailScreen(
-            menu = detail,
-            isFavorite = state.isMenuFavorite(detail.id),
-            onToggleFavorite = {
-                if (state.canUseMemberFeatures) state.toggleMenuFavorite(detail.id) else onLoginRequired()
-            },
-            onBack = { detailId = null },
-            orderingEnabled = state.canAddMenu(detail),
-            availableQuantity = state.remainingStock(detail),
-            syncLoading = state.favoritesBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null),
-            onConfirm = { options, quantity ->
-                if (!state.canUseMemberFeatures) {
-                    onLoginRequired()
-                    false
-                } else {
-                    state.addConfiguredToCartSynced(detail, options, quantity).also { success ->
-                        if (success) detailId = null
-                    }
-                }
-            },
-        )
         return
     }
-    val title = if (bannerId == "seasonal_1") "여름 추천 메뉴" else "에이드 & 디저트"
-    val scope = rememberCoroutineScope()
-    val loading = state.isLoadingMenus || state.isLoadingBranches
-    val failed = state.menuLoadError != null || state.branchLoadError != null
-    Column(Modifier.fillMaxSize().background(Paper)) {
-        ScreenHeader(title, onBack, trailing = { CartIconButton(state.cartCount, onOpenCart) })
-        Column(Modifier.fillMaxWidth().padding(horizontal = CompactListGutter, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(branch?.name ?: "매장 선택 필요", style = MaterialTheme.typography.titleMedium, color = Walnut)
-            Text("현재 매장에서 판매하는 추천 메뉴", style = MaterialTheme.typography.bodySmall, color = Muted)
-        }
-        HorizontalDivider(color = Hairline)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                failed -> Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    Text("메뉴 정보를 불러오지 못했어요.", color = Muted)
-                    TextButton(onClick = { scope.launch { state.loadBranches(); state.loadMenus() } }) { Text("다시 시도") }
-                }
-                loading && recommendations.isEmpty() -> Unit
-                recommendations.isEmpty() -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                    Text(if (branch == null) "매장을 선택한 후 확인해 주세요." else "현재 매장에서 주문 가능한 추천 메뉴가 없어요.",
-                        color = Muted, style = MaterialTheme.typography.bodyMedium)
-                }
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = CompactListGutter)) {
-                    items(recommendations, key = { it.id }) { menu ->
-                        CustomerMenuRow(
-                            menu = menu,
-                            isFavorite = state.isMenuFavorite(menu.id),
-                            inCart = state.isMenuInCart(menu.id),
-                            orderingEnabled = state.canAddMenu(menu),
-                            onToggleFavorite = {
-                                if (state.canUseMemberFeatures) state.toggleMenuFavorite(menu.id) else onLoginRequired()
-                            },
-                            onOpenDetails = { detailId = menu.id },
+
+    // Reuse the existing detail-screen status bar and back navigation behavior.
+    val detailWindow = LocalMenuDetailWindow.current
+    val detailHost = LocalMenuDetailHost.current
+    val detailToken = remember { Any() }
+    DisposableEffect(detailWindow, detailHost, detailToken) {
+        if (detailHost != null) detailWindow?.show(detailHost, detailToken)
+        onDispose { detailWindow?.hide(detailToken) }
+    }
+    val statusInset = LocalMenuDetailTopInset.current
+    val lightHeader = !isSystemInDarkTheme()
+    val bitmap = imageResource(poster.image)
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Paper)) {
+        // Preserve the complete poster, including text and the printed coupon.
+        // Only the surrounding area uses a soft, blurred extension sampled
+        // from the original artwork. The poster itself is never stretched.
+        val headerSpace = statusInset + 48.dp
+        val footerSpace = bottomInset + if (poster.orderLabel != null) 68.dp else 0.dp
+        val artArea = (maxHeight - footerSpace).coerceAtLeast(1.dp)
+        val ratio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+        val posterWidth = minOf(maxWidth, artArea * ratio)
+        val posterHeight = posterWidth / ratio
+        val left = (maxWidth - posterWidth) / 2f
+        // Center on the whole poster viewport. Only lift the artwork if
+        // centering would place part of it behind the lower action button.
+        val top = ((maxHeight - posterHeight) / 2f)
+            .coerceIn(0.dp, (artArea - posterHeight).coerceAtLeast(0.dp))
+        val lowerSpace = (maxHeight - top - posterHeight).coerceAtLeast(0.dp)
+        // Feather only the shallow margins; never blur the central text,
+        // coupon button, or product photography.
+        val upperFeather = minOf(30.dp, posterHeight * .06f, top)
+        val lowerFeather = minOf(30.dp, posterHeight * .06f, lowerSpace)
+
+        PosterEdgeBackdrop(
+            bitmap = bitmap,
+            top = top,
+            height = posterHeight,
+            upperFeather = upperFeather,
+            lowerFeather = lowerFeather,
+            modifier = Modifier.matchParentSize(),
+        )
+
+        Box(Modifier.offset(x = left, y = top).size(posterWidth, posterHeight)) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = poster.title,
+                modifier = Modifier.matchParentSize()
+                    .posterFeather(upperFeather, lowerFeather),
+                contentScale = ContentScale.FillBounds,
+            )
+            if (bannerId == "seasonal_2") {
+                // Hit coordinates stay relative to the original, uncut poster.
+                Box(
+                    Modifier.offset(x = posterWidth * .232f, y = posterHeight * .693f)
+                        .size(width = posterWidth * .526f, height = posterHeight * .055f)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(
+                            enabled = !claiming && !authLoading,
+                            role = Role.Button,
+                            onClick = ::claimFromPoster,
                         )
-                    }
+                        .semantics { contentDescription = "할인 쿠폰 받기" }
+                        .then(if (claiming) Modifier.background(Walnut) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (claiming) Text(
+                        "발급 중…", color = Paper, style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
-            LoadingRingOverlay(loading, Modifier.matchParentSize())
+        }
+
+        // No solid header or circle behind the common back button. The short
+        // transparent fade keeps both the system icons and chevron readable.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(headerSpace + 16.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to (if (lightHeader) Paper.copy(alpha = .70f) else Color.Black.copy(alpha = .58f)),
+                        .60f to (if (lightHeader) Paper.copy(alpha = .48f) else Color.Black.copy(alpha = .42f)),
+                        1f to Color.Transparent,
+                    )
+                )
+        )
+        Box(Modifier.align(Alignment.TopStart).padding(top = statusInset)) {
+            BackNavigationButton(onClick = onBack, tint = if (lightHeader) Walnut else Color.White)
+        }
+
+        poster.orderLabel?.let { label ->
+            Button(
+                onClick = onGoOrder,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = bottomInset + 10.dp)
+                    .fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Walnut, contentColor = Paper),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+/**
+ * Crossfade the outer artwork margins on an isolated layer. The underlying
+ * blurred band extends beneath these margins, so no blank or hard border
+ * appears. Click targets remain in the parent, outside this alpha layer.
+ */
+private fun Modifier.posterFeather(top: Dp, bottom: Dp): Modifier =
+    if (top <= 0.dp && bottom <= 0.dp) this
+    else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (size.height > 0f) {
+                val start = (top.toPx() / size.height).coerceIn(0f, .45f)
+                val end = (1f - bottom.toPx() / size.height).coerceIn(.55f, 1f)
+                val stops = buildList {
+                    add(0f to if (start > 0f) Color.Transparent else Color.White)
+                    if (start > 0f) add(start to Color.White)
+                    if (end < 1f) add(end to Color.White)
+                    add(1f to if (end < 1f) Color.Transparent else Color.White)
+                }
+                drawRect(
+                    brush = Brush.verticalGradient(*stops.toTypedArray(), startY = 0f, endY = size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+
+/**
+ * Render a small Gaussian-filtered colour field from a real multi-row edge
+ * band. Creating it once per poster keeps both platforms independent of
+ * device/API-specific blur effects. No one-pixel rows/columns are stretched.
+ */
+private data class PosterBlurBand(val image: ImageBitmap, val mean: Color)
+
+private fun blurredPosterBand(bitmap: ImageBitmap, upper: Boolean): PosterBlurBand {
+    val columns = 64
+    val rows = 28
+    val bandHeight = (bitmap.height * .20f).toInt().coerceIn(1, bitmap.height)
+    val start = if (upper) 0 else bitmap.height - bandHeight
+    val pixels = bitmap.toPixelMap(startY = start, height = bandHeight)
+    val raw = FloatArray(columns * rows * 3)
+
+    // Reflect the source band outward at its real edge. Each extension
+    // therefore blends from the actual nearest edge into the same photo.
+    for (y in 0 until rows) {
+        val progress = y.toFloat() / (rows - 1)
+        val sourceY = ((1f - progress) * (bandHeight - 1)).toInt()
+        val sampleY = sourceY.coerceIn(0, bandHeight - 1)
+        for (x in 0 until columns) {
+            val sampleX = (x * (bitmap.width - 1) / (columns - 1)).coerceIn(0, bitmap.width - 1)
+            val c = pixels[sampleX, sampleY]
+            val offset = (y * columns + x) * 3
+            raw[offset] = c.red
+            raw[offset + 1] = c.green
+            raw[offset + 2] = c.blue
+        }
+    }
+
+    // A separable Gaussian kernel is equivalent to a 2D Gaussian filter.
+    // Use a little less blur next to the artwork, more toward the outer edge.
+    fun gaussian(input: FloatArray, sigma: Float): FloatArray {
+        val radius = (sigma * 3f).toInt().coerceAtLeast(1)
+        val kernel = FloatArray(2 * radius + 1) { index ->
+            val d = (index - radius).toFloat()
+            exp((-d * d / (2f * sigma * sigma)).toDouble()).toFloat()
+        }
+        val sum = kernel.sum()
+        for (i in kernel.indices) kernel[i] /= sum
+        val horizontal = FloatArray(input.size)
+        val output = FloatArray(input.size)
+        for (y in 0 until rows) for (x in 0 until columns) for (channel in 0..2) {
+            var value = 0f
+            for (k in -radius..radius) {
+                val sx = (x + k).coerceIn(0, columns - 1)
+                value += input[(y * columns + sx) * 3 + channel] * kernel[k + radius]
+            }
+            horizontal[(y * columns + x) * 3 + channel] = value
+        }
+        for (y in 0 until rows) for (x in 0 until columns) for (channel in 0..2) {
+            var value = 0f
+            for (k in -radius..radius) {
+                val sy = (y + k).coerceIn(0, rows - 1)
+                value += horizontal[(sy * columns + x) * 3 + channel] * kernel[k + radius]
+            }
+            output[(y * columns + x) * 3 + channel] = value
+        }
+        return output
+    }
+
+    val near = gaussian(raw, 1.8f)
+    val far = gaussian(raw, 5.0f)
+    val output = ImageBitmap(columns, rows)
+    val canvas = BitmapCanvas(output)
+    val paint = Paint()
+    var r = 0f
+    var g = 0f
+    var b = 0f
+    for (y in 0 until rows) {
+        val progress = y.toFloat() / (rows - 1)
+        val distance = if (upper) 1f - progress else progress
+        val mix = (distance * 1.8f).coerceIn(0f, 1f)
+        for (x in 0 until columns) {
+            val i = (y * columns + x) * 3
+            fun channel(c: Int) = (near[i + c] * (1f - mix) + far[i + c] * mix).coerceIn(0f, 1f)
+            val red = channel(0)
+            val green = channel(1)
+            val blue = channel(2)
+            paint.color = Color(red, green, blue)
+            canvas.drawRect(x.toFloat(), y.toFloat(), (x + 1).toFloat(), (y + 1).toFloat(), paint)
+            r += red
+            g += green
+            b += blue
+        }
+    }
+    val count = (columns * rows).toFloat()
+    return PosterBlurBand(output, Color(r / count, g / count, b / count))
+}
+
+@Composable
+private fun PosterEdgeBackdrop(
+    bitmap: ImageBitmap,
+    top: Dp,
+    height: Dp,
+    upperFeather: Dp,
+    lowerFeather: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val (upper, lower) = remember(bitmap) {
+        // If a device cannot read image pixels, retain a smooth colour
+        // background rather than falling back to stretched image strips.
+        runCatching { blurredPosterBand(bitmap, upper = true) }.getOrNull() to
+            runCatching { blurredPosterBand(bitmap, upper = false) }.getOrNull()
+    }
+    val topColor = upper?.mean ?: Walnut
+    val bottomColor = lower?.mean ?: Walnut
+    Canvas(modifier) {
+        val w = size.width.toInt().coerceAtLeast(1)
+        val h = size.height.toInt().coerceAtLeast(1)
+        val y = top.roundToPx().coerceIn(0, h)
+        val bottom = (y + height.roundToPx()).coerceIn(y, h)
+        // Extend the blurred bands under the original artwork's alpha mask.
+        val upperEnd = (y + upperFeather.roundToPx()).coerceIn(0, h)
+        val lowerStart = (bottom - lowerFeather.roundToPx()).coerceIn(0, h)
+
+        // This soft gradient also covers the side gutters on wider screens.
+        drawRect(Brush.verticalGradient(listOf(topColor, bottomColor)))
+        if (upperEnd > 0 && upper != null) {
+            drawImage(upper.image, dstOffset = IntOffset.Zero, dstSize = IntSize(w, upperEnd))
+        }
+        if (lowerStart < h && lower != null) {
+            drawImage(lower.image, dstOffset = IntOffset(0, lowerStart), dstSize = IntSize(w, h - lowerStart))
         }
     }
 }

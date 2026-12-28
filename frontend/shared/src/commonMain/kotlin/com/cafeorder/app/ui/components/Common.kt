@@ -113,18 +113,23 @@ fun BackNavigationButton(onClick: () -> Unit, enabled: Boolean = true, tint: Col
 }
 
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) =
-    ScreenHeader(title, onBack, trailing = {})
+fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, backEnabled: Boolean = true) =
+    ScreenHeader(title, onBack, backEnabled = backEnabled, trailing = {})
 
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit) {
+fun ScreenHeader(
+    title: String,
+    onBack: (() -> Unit)?,
+    backEnabled: Boolean = true,
+    trailing: @Composable () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = if (onBack == null) 16.dp else 0.dp, end = 16.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) BackNavigationButton(onClick = onBack)
+        if (onBack != null) BackNavigationButton(onClick = onBack, enabled = backEnabled)
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,

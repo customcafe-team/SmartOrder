@@ -76,11 +76,11 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("장바구니", if (state.cartMutating) null else onBack)
             CartSyncStatus(state, horizontalPadding = CompactListGutter)
-            if (state.hasUnresolvedTestOrder) {
+            if (state.hasUnresolvedOrder) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("이전 테스트 주문 확인이 필요해요.")
-                        Button(onClick = onCheckout, enabled = !state.testOrderBusy && !state.cartBusy) { Text("주문 결과 확인") }
+                        Text("이전 주문 또는 결제 확인이 필요해요.")
+                        Button(onClick = onCheckout, enabled = !state.testOrderBusy && !state.personalPayment.busy && !state.personalPayment.widgetOpen && !state.cartBusy) { Text("주문 결과 확인") }
                     }
                 }
             } else if (!state.cartReady) {
