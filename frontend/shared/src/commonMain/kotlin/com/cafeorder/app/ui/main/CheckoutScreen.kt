@@ -1,4 +1,4 @@
-package com.cafeorder.app.ui.main
+﻿package com.cafeorder.app.ui.main
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
+import com.cafeorder.app.repository.UserCouponRow
+import androidx.compose.runtime.LaunchedEffect
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.MAX_ORDER_REQUEST_LENGTH
 import com.cafeorder.app.model.OrderServiceType
@@ -40,6 +42,7 @@ fun CheckoutScreen(
     onDraftChange: (CheckoutDraft) -> Unit,
     onBack: () -> Unit,
     onPayment: () -> Unit,
+    onLoadCoupons: (suspend () -> Result<List<UserCouponRow>>)? = null,
 ) {
     val branch = state.checkoutBranch
     val ready = state.canOrderCart && branch != null && draft.serviceType != null
@@ -92,6 +95,49 @@ fun CheckoutScreen(
                     }
                     CheckoutMenuSummary(state)
                 }
+                if (onLoadCoupons != null) {
+                    var availableCoupons by remember { mutableStateOf<List<UserCouponRow>>(emptyList()) }
+                    LaunchedEffect(Unit) {
+                        onLoadCoupons().onSuccess { list ->
+                            availableCoupons = list.filter { it.usedAt == null }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("쿠폰 적용", style = MaterialTheme.typography.titleMedium)
+                        if (availableCoupons.isEmpty()) {
+                            Text("사용 가능한 쿠폰이 없어요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            availableCoupons.forEach { coupon ->
+                                val info = coupon.coupons
+                                val selected = state.selectedCoupon?.id == coupon.id
+                                val eligible = info == null || state.cartTotal >= info.minOrderAmount
+                                val shape = RoundedCornerShape(10.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape)
+                                        .background(if (selected) Cream else Paper)
+                                        .border(if (selected) 1.5.dp else 1.dp, if (selected) Walnut else Hairline, shape)
+                                        .clickable(enabled = eligible) {
+                                            state.selectedCoupon = if (selected) null else coupon
+                                        }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(info?.title ?: coupon.couponId,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (eligible) MaterialTheme.colorScheme.onSurface else Muted)
+                                        Text("${info?.discountAmount ?: 0}원 할인 · 최소 ${info?.minOrderAmount ?: 0}원",
+                                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(if (selected) "적용됨" else if (eligible) "선택" else "조건 미충족",
+                                        color = if (selected) Walnut else Muted,
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("요청사항", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
@@ -128,7 +174,7 @@ fun CheckoutScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("총 주문 금액",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Muted)
-                    Text(state.cartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
+                    Text(state.payableCartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
                 }
                 Button(
                     onClick = onPayment, enabled = ready,
@@ -201,7 +247,7 @@ fun PaymentScreen(
     val receipt = state.testOrderReceipt
     val attempt = state.pendingTestOrder
     val busy = state.testOrderBusy
-    val amount = attempt?.expectedAmount ?: state.cartTotal
+    val amount = attempt?.expectedAmount ?: state.payableCartTotal
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(if (state.testOrdersEnabled) "테스트 주문" else "결제",
@@ -294,3 +340,5 @@ private fun OrderSummary(state: AppState) {
         }
     }
 }
+
+

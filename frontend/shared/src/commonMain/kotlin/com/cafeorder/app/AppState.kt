@@ -1,4 +1,4 @@
-package com.cafeorder.app
+﻿package com.cafeorder.app
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -16,6 +16,10 @@ import com.cafeorder.app.repository.FavoriteRepository
 import com.cafeorder.app.repository.FavoriteSnapshot
 import com.cafeorder.app.repository.FavoriteTarget
 import com.cafeorder.app.repository.OrderRepository
+import com.cafeorder.app.repository.UserCouponRow
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.cafeorder.app.repository.CreatedOrderResult
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import kotlin.uuid.Uuid
@@ -94,6 +98,12 @@ class AppState(
     var menuQuery by mutableStateOf("")
     // Preserve a collapsed banner when returning from menu details or cart.
     var menuBannerCollapseFraction by mutableStateOf(0f)
+    var selectedCoupon by mutableStateOf<UserCouponRow?>(null)
+    val selectedCouponDiscount: Int get() {
+        val info = selectedCoupon?.coupons ?: return 0
+        return if (cartTotal >= info.minOrderAmount) info.discountAmount.coerceAtMost(cartTotal) else 0
+    }
+    val payableCartTotal: Int get() = (cartTotal - selectedCouponDiscount).coerceAtLeast(0)
 
     // ---- 데이터 ----
     var branches by mutableStateOf(if (fetchRemoteBranches == null) repository.loadBranches() else emptyList())
@@ -322,8 +332,7 @@ class AppState(
         val service = draft.serviceType
         val attempt = existing ?: run {
             if (!canOrderCart || branch == null || service == null || cartTotal <= 0 || draft.request.length > MAX_ORDER_REQUEST_LENGTH) return
-            PendingTestOrder(TEST_ORDER_KEY_PREFIX + Uuid.random().toString(), branch.id, service.rpcPickupMode,
-                draft.request.trim(), cartTotal, serverCartRows.toList())
+            PendingTestOrder(TEST_ORDER_KEY_PREFIX + Uuid.random().toString(), branch.id, service.rpcPickupMode, draft.request.trim(), payableCartTotal, serverCartRows.toList())
         }
 
         testOrderBusy = true
@@ -360,6 +369,8 @@ class AppState(
                 remote.createPersonalOrder(attempt.storeId, attempt.pickupMode,
                     attempt.requestNote, attempt.idempotencyKey)
             } catch (e: PostgrestRestException) {
+                println("ORDER_POSTGREST_ERR: ${e.code} / ${e.message}")
+                println("ORDER_RPC_ERROR code=${e.code} message=${e.message}")
                 if (e.code == "P0001") {
                     // A PL/pgSQL RAISE EXCEPTION is an explicit transaction rejection.
                     clearPendingTestOrder()
@@ -367,6 +378,7 @@ class AppState(
                         e.message.orEmpty().contains("재고가 부족") -> "재고가 부족해 주문할 수 없어요. 장바구니 수량을 확인해 주세요."
                         e.message.orEmpty().contains("주문할 수 없는 상태") -> "품절 또는 판매 중지된 메뉴가 있어요."
                         e.message.orEmpty().contains("장바구니") -> "주문할 메뉴가 없어요. 장바구니를 다시 확인해 주세요."
+                        e.message.orEmpty().contains("쿠폰") -> e.message ?: "쿠폰을 사용할 수 없어요."
                         else -> "서버에서 주문을 거절했어요. 계정과 주문 정보를 다시 확인해 주세요."
                     }
                     reloadAfter = true
@@ -885,3 +897,6 @@ class AppState(
         )
     }
 }
+
+
+

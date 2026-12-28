@@ -1,4 +1,4 @@
-package com.cafeorder.app.ui.menu
+﻿package com.cafeorder.app.ui.menu
 
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animate
@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
 
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
 @Composable
-fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit, onOpenSearch: () -> Unit) {
+fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Unit, onLoginRequired: () -> Unit, onOpenSearch: () -> Unit, onOpenSeasonalBanner: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshing by remember(state) { mutableStateOf(false) }
     val loading = refreshing || state.isLoadingMenus || state.isLoadingBranches || (state.cartBusy && !state.cartMutating)
@@ -151,7 +151,7 @@ fun MenuScreen(state: AppState, onOpenCart: () -> Unit, onChangeBranch: () -> Un
                         // Measure the banner at full size and reveal it from the bottom,
                         // rather than squashing the image while its visible height changes.
                         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true).height(bannerHeight)) {
-                            SeasonalBannerCarousel(Modifier.fillMaxWidth())
+                            SeasonalBannerCarousel(Modifier.fillMaxWidth(), onBannerClick = onOpenSeasonalBanner)
                         }
                     }
                 }
@@ -411,7 +411,7 @@ private fun CartIconButton(count: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
+private fun SeasonalBannerCarousel(modifier: Modifier = Modifier, onBannerClick: (String) -> Unit) {
     val banners = remember {
         listOf(
             HaruAsset.SEASONAL_1 to "싱그러운 여름 신메뉴 — Berry & Matcha Blossom",
@@ -440,7 +440,7 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier) {
             val (asset, description) = banners[page]
             HaruImage(
                 asset = asset,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().clickable { val id = when (page) { 0 -> "seasonal_1"; 1 -> "seasonal_2"; else -> "seasonal_3" }; onBannerClick(id) },
                 contentDescription = description,
                 contentScale = ContentScale.Crop,
             )
@@ -523,3 +523,4 @@ internal fun CustomerMenuRow(
     }
     HorizontalDivider(color = Hairline)
 }
+

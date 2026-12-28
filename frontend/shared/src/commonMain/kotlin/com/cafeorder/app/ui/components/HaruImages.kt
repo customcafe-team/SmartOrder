@@ -1,4 +1,4 @@
-package com.cafeorder.app.ui.components
+﻿package com.cafeorder.app.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
@@ -11,7 +11,7 @@ import com.cafeorder.app.shared.generated.resources.*
 /** Shared, bundled brand assets; no network or platform-specific image loader. */
 enum class HaruAsset {
     INTERIOR, CART_EMPTY, PROFILE, LOGO, GROUP, STOREFRONT,
-    SEASONAL_1, SEASONAL_2, SEASONAL_3, COFFEE_CAKE
+    SEASONAL_1, SEASONAL_2, SEASONAL_3, SEASONAL_1_DETAIL, SEASONAL_2_DETAIL, SEASONAL_3_DETAIL, COFFEE_CAKE
 }
 
 @Composable
@@ -32,6 +32,9 @@ fun HaruImage(
         HaruAsset.SEASONAL_1 -> Res.drawable.haru_seasonal1
         HaruAsset.SEASONAL_2 -> Res.drawable.haru_seasonal2
         HaruAsset.SEASONAL_3 -> Res.drawable.haru_seasonal3
+        HaruAsset.SEASONAL_1_DETAIL -> Res.drawable.haru_seasonal1_detail
+        HaruAsset.SEASONAL_2_DETAIL -> Res.drawable.haru_seasonal2_detail
+        HaruAsset.SEASONAL_3_DETAIL -> Res.drawable.haru_seasonal3_detail
         HaruAsset.COFFEE_CAKE -> Res.drawable.haru_coffee_cake
     }
     Image(
@@ -42,3 +45,4 @@ fun HaruImage(
         alignment = alignment,
     )
 }
+

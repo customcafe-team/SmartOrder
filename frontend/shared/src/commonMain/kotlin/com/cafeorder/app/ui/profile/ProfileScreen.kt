@@ -1,4 +1,4 @@
-package com.cafeorder.app.ui.profile
+﻿package com.cafeorder.app.ui.profile
 
 import com.cafeorder.app.ui.components.HaruAsset
 import com.cafeorder.app.ui.components.HaruImage
@@ -52,6 +52,7 @@ fun ProfileScreen(
     onOpenFavorites: () -> Unit, onOpenGroups: () -> Unit,
     onOpenNotifications: () -> Unit, onFindStore: () -> Unit,
     onOpenMembershipGrade: () -> Unit,
+    onOpenCoupons: () -> Unit,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val initializing = sessionStatus == SessionStatus.Initializing
@@ -116,6 +117,7 @@ fun ProfileScreen(
                     Text("나의 활동", color = Muted, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                     ProfileMenuRow("주문 내역", onOpenOrderHistory)
+                    ProfileMenuRow("쿠폰함", onOpenCoupons)
                     ProfileMenuRow("찜한 메뉴와 매장", onOpenFavorites)
                     ProfileMenuRow("내 그룹", onOpenGroups)
                     ProfileMenuRow("알림", onOpenNotifications)
@@ -224,3 +226,4 @@ internal fun SettingsIconButton(onClick: () -> Unit) {
         }
     }
 }
+
