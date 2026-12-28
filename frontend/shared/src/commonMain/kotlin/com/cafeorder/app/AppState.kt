@@ -19,6 +19,8 @@ import com.cafeorder.app.repository.OrderRepository
 import com.cafeorder.app.repository.UserCouponRow
 import com.cafeorder.app.repository.CreatedOrderResult
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlin.uuid.ExperimentalUuidApi
 
@@ -48,6 +50,7 @@ class AppState(
     private val favoriteScope: CoroutineScope? = null,
     private val remoteOrders: OrderRepository? = null,
     val testOrdersEnabled: Boolean = false,
+    private val couponNow: () -> Instant = { Clock.System.now() },
 ) {
     val canUseMemberFeatures: Boolean get() = repository.canUseMemberFeatures
 
@@ -98,14 +101,15 @@ class AppState(
     var selectedCoupon by mutableStateOf<UserCouponRow?>(null)
         private set
 
-    // The frozen checkout subtotal, never the full cart, determines coupon eligibility.
-    // Date, time, ownership and redemption are ultimately validated by the server.
-    fun canApplyCheckoutCoupon(coupon: UserCouponRow): Boolean {
-        val info = coupon.coupons ?: return false
-        return coupon.id.isNotBlank() && coupon.usedAt == null && coupon.usedOrderId == null &&
-            info.discountAmount > 0 && info.minOrderAmount >= 0 &&
-            checkoutTotal > 0 && checkoutTotal >= info.minOrderAmount
-    }
+    var couponPriceReviewRequired by mutableStateOf(false)
+        private set
+
+    // Frozen selected-order subtotal and the same DB-driven policy for rendering and submission.
+    fun couponUnavailableReason(coupon: UserCouponRow, now: Instant = couponNow()): String? =
+        coupon.checkoutCouponUnavailableReason(checkoutTotal, couponSeoulTime(now))
+
+    fun canApplyCheckoutCoupon(coupon: UserCouponRow, now: Instant = couponNow()): Boolean =
+        couponUnavailableReason(coupon, now) == null
 
     val selectedCouponDiscount: Int get() = selectedCoupon
         ?.takeIf { canApplyCheckoutCoupon(it) }?.coupons?.discountAmount?.coerceAtMost(checkoutTotal) ?: 0
@@ -117,9 +121,34 @@ class AppState(
         else if (canApplyCheckoutCoupon(coupon)) selectedCoupon = coupon
     }
 
-    // Returning from payment or refreshing must not silently retain a used or changed coupon.
+    // Do not mutate an immutable in-flight/persisted attempt, even after its coupon expires.
+    fun expireCheckoutCoupon(now: Instant = couponNow(), requireReview: Boolean = false): Boolean {
+        if (testOrderBusy || hasUnresolvedTestOrder) return false
+        val coupon = selectedCoupon ?: return false
+        if (coupon.isWithinCouponWindow(couponSeoulTime(now))) return false
+        selectedCoupon = null
+        if (requireReview) {
+            couponPriceReviewRequired = true
+            testOrderError = COUPON_TIME_UNAVAILABLE
+        }
+        showFeedback(COUPON_TIME_UNAVAILABLE)
+        return true
+    }
+
+    /** A changed price must be reviewed on checkout, never silently submitted from payment. */
+    fun acknowledgeCheckoutCouponPrice(): Boolean {
+        if (expireCheckoutCoupon()) return false
+        if (couponPriceReviewRequired) {
+            couponPriceReviewRequired = false
+            testOrderError = null
+        }
+        return selectedCoupon?.let { canApplyCheckoutCoupon(it) } != false
+    }
+
+    // Returning from payment or refreshing must not retain a used or changed coupon.
     fun reconcileCheckoutCoupons(coupons: List<UserCouponRow>) {
         if (testOrderBusy || hasUnresolvedTestOrder) return
+        if (expireCheckoutCoupon()) return
         val previous = selectedCoupon ?: return
         val latest = coupons.firstOrNull { it.id == previous.id }
         if (latest == null || !canApplyCheckoutCoupon(latest) || latest.coupons != previous.coupons) {
@@ -366,6 +395,7 @@ class AppState(
         if (hasRemoteCart && (ids.size != lines.size || rows.size != lines.size)) return false
         checkoutSelection = SelectedPersonalCheckout(store.id, lines, rows)
         selectedCoupon = null
+        couponPriceReviewRequired = false
         testOrderReceipt = null
         testOrderError = null
         return true
@@ -381,6 +411,7 @@ class AppState(
         clearPendingTestOrder()
         checkoutSelection = null
         selectedCoupon = null
+        couponPriceReviewRequired = false
         testOrderError = null
     }
 
@@ -394,17 +425,22 @@ class AppState(
         val branch = checkoutBranch
         val service = draft.serviceType
         val attempt = existing ?: run {
+            if (expireCheckoutCoupon(requireReview = true) || couponPriceReviewRequired) return
             val selection = checkoutSelection ?: return
             if (!canOrderCheckout || branch == null || service == null || selection.amount <= 0 ||
                 selection.serverRows.size != selection.lines.size || draft.request.length > MAX_ORDER_REQUEST_LENGTH) return
-            if (selectedCoupon != null && !canApplyCheckoutCoupon(checkNotNull(selectedCoupon))) {
-                testOrderError = "쿠폰 사용 조건을 다시 확인해 주세요."
+            val coupon = selectedCoupon
+            val now = couponNow()
+            val reason = coupon?.let { couponUnavailableReason(it, now) }
+            if (reason != null) {
+                if (reason == COUPON_TIME_UNAVAILABLE) expireCheckoutCoupon(now, requireReview = true)
+                else testOrderError = reason
                 return
             }
-            val discount = selectedCouponDiscount
+            val discount = coupon?.coupons?.discountAmount?.coerceAtMost(selection.amount) ?: 0
             PendingTestOrder(TEST_ORDER_KEY_PREFIX + Uuid.random().toString(), branch.id, service.rpcPickupMode,
                 draft.request.trim(), selection.amount - discount, selection.serverRows.toList(), selectedOnly = true,
-                userCouponId = selectedCoupon?.id, expectedDiscountAmount = discount)
+                userCouponId = coupon?.id, expectedDiscountAmount = discount)
         }
 
         testOrderBusy = true
@@ -455,8 +491,14 @@ class AppState(
                     testOrderError = when {
                         e.message.orEmpty().contains("재고가 부족") -> "재고가 부족해 주문할 수 없어요. 장바구니 수량을 확인해 주세요."
                         e.message.orEmpty().contains("주문할 수 없는 상태") -> "품절 또는 판매 중지된 메뉴가 있어요."
+                        isCouponTimeRejection(e.message, attempt.userCouponId != null) -> {
+                            selectedCoupon = null
+                            couponPriceReviewRequired = true
+                            COUPON_TIME_UNAVAILABLE
+                        }
                         e.message.orEmpty().contains("쿠폰") -> {
                             selectedCoupon = null
+                            couponPriceReviewRequired = true
                             e.message ?: "쿠폰을 사용할 수 없어요."
                         }
                         e.message.orEmpty().contains("장바구니") -> "장바구니 정보가 변경되었거나 주문할 수 없어요. 다시 확인해 주세요."
