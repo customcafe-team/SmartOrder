@@ -317,8 +317,7 @@ private final class IosTossWidgetController: UIViewController, TossPaymentsDeleg
                 orderId: request.orderId,
                 orderName: request.orderName,
                 appScheme: "sisocoffee-payment://"
-            ),
-            on: self
+            )
         )
     }
 
