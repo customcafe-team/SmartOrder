@@ -49,8 +49,6 @@ fun ProfileScreen(
     accountProfile: AccountProfile?, profileLoading: Boolean, profileError: Boolean,
     onLoginRequired: () -> Unit, onOpenSettings: () -> Unit,
     onOpenOrderHistory: () -> Unit, onSignUpRequired: () -> Unit,
-    onOpenFavorites: () -> Unit, onOpenGroups: () -> Unit,
-    onOpenNotifications: () -> Unit, onFindStore: () -> Unit,
     onOpenMembershipGrade: () -> Unit,
     onOpenCoupons: () -> Unit,
 ) {
@@ -114,17 +112,13 @@ fun ProfileScreen(
                     Text("›", color = Walnut, style = MaterialTheme.typography.titleLarge)
                 }
                 Column(Modifier.fillMaxWidth()) {
-                    Text("나의 활동", color = Muted, style = MaterialTheme.typography.labelMedium,
+                    Text("주문·혜택", color = Muted, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                     ProfileMenuRow("주문 내역", onOpenOrderHistory)
                     ProfileMenuRow("쿠폰함", onOpenCoupons)
-                    ProfileMenuRow("찜한 메뉴와 매장", onOpenFavorites)
-                    ProfileMenuRow("내 그룹", onOpenGroups)
-                    ProfileMenuRow("알림", onOpenNotifications)
                     HorizontalDivider(color = Hairline)
                     Text("서비스", color = Muted, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    ProfileMenuRow("매장 찾기", onFindStore)
                     ProfileMenuRow("이용 안내", { showHelp = true })
                 }
             }

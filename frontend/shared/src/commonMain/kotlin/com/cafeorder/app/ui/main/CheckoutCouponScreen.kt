@@ -27,10 +27,10 @@ import com.cafeorder.app.model.CheckoutCouponChoice
 import com.cafeorder.app.model.COUPON_TIME_UNAVAILABLE
 import com.cafeorder.app.model.CouponSeoulTime
 import com.cafeorder.app.model.checkoutCouponChoices
-import com.cafeorder.app.model.couponHoursLabel
 import com.cafeorder.app.model.couponSeoulTime
 import com.cafeorder.app.model.isIssuedToday
 import com.cafeorder.app.repository.UserCouponRow
+import com.cafeorder.app.ui.components.CouponCardContent
 import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.rememberCouponNow
@@ -223,46 +223,26 @@ private fun CheckoutCouponCard(
 ) {
     val info = choice.coupon.coupons
     val eligible = choice.eligible
-    val shape = RoundedCornerShape(10.dp)
-    Row(
+    val shape = RoundedCornerShape(12.dp)
+    Column(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (!eligible) Cream else if (selected) Cream else Paper)
             .border(if (selected) 1.5.dp else 1.dp, if (selected) Walnut else Hairline, shape)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (choice.recommended) {
-                Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Walnut)
-                    .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                    Text("추천", style = MaterialTheme.typography.labelSmall, color = Paper)
-                }
-            }
-            Text(info?.title ?: "쿠폰 정보 확인 필요",
-                style = MaterialTheme.typography.titleMedium, color = if (eligible) Walnut else Muted)
-            if (info != null) {
-                Text("${(if (eligible) choice.applicableDiscount else info.discountAmount).toWon()} 할인",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (eligible) Walnut else Muted)
-                if (eligible && choice.applicableDiscount != info.discountAmount) {
-                    Text("최대 ${info.discountAmount.toWon()} 할인", color = Muted,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Text("최소 ${info.minOrderAmount.toWon()} 주문", color = Muted,
-                    style = MaterialTheme.typography.bodySmall)
-                Text(info.couponHoursLabel(), color = Muted, style = MaterialTheme.typography.bodySmall)
-            }
-            choice.unavailableReason?.let { reason ->
-                Text(reason, color = if (reason == COUPON_TIME_UNAVAILABLE) Danger else Muted,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (eligible) {
-            RadioButton(selected = selected, onClick = null, enabled = enabled)
-        } else {
-            Text("사용 불가", color = Muted, style = MaterialTheme.typography.labelMedium)
-        }
+        CouponCardContent(
+            coupon = choice.coupon,
+            discountAmount = info?.let { if (eligible) choice.applicableDiscount else it.discountAmount },
+            available = eligible,
+            statusText = if (eligible) null else "사용 불가",
+            recommended = choice.recommended,
+            reason = choice.unavailableReason,
+            highlightReason = choice.unavailableReason == COUPON_TIME_UNAVAILABLE,
+            trailing = if (eligible) {
+                { RadioButton(selected = selected, onClick = null, enabled = enabled,
+                    modifier = Modifier.size(24.dp)) }
+            } else null,
+        )
     }
 }
