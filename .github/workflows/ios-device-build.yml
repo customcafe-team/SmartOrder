@@ -36,6 +36,7 @@ jobs:
         env:
           CAFE_SUPABASE_URL: ${{ secrets.CAFE_SUPABASE_URL }}
           CAFE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CAFE_SUPABASE_PUBLISHABLE_KEY }}
+          CAFE_TOSS_CLIENT_KEY: ${{ secrets.CAFE_TOSS_CLIENT_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -43,11 +44,15 @@ jobs:
             echo "::error::Set CAFE_SUPABASE_URL and CAFE_SUPABASE_PUBLISHABLE_KEY repository secrets. Do not use a service_role or secret key."
             exit 1
           fi
+          if [[ ! "$CAFE_TOSS_CLIENT_KEY" =~ ^test_gck_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Set CAFE_TOSS_CLIENT_KEY to a Toss test widget client key."
+            exit 1
+          fi
           test -f frontend/iosApp/iosApp.xcodeproj/project.pbxproj
           test -n "${ANDROID_HOME:-}"
           umask 077
-          printf 'sdk.dir=%s\ncafe.supabase.url=%s\ncafe.supabase.publishableKey=%s\n' \
-            "$ANDROID_HOME" "$CAFE_SUPABASE_URL" "$CAFE_SUPABASE_PUBLISHABLE_KEY" > frontend/local.properties
+          printf 'sdk.dir=%s\ncafe.supabase.url=%s\ncafe.supabase.publishableKey=%s\ncafe.testOrders.enabled=false\ncafe.toss.enabled=true\ncafe.toss.clientKey=%s\n' \
+            "$ANDROID_HOME" "$CAFE_SUPABASE_URL" "$CAFE_SUPABASE_PUBLISHABLE_KEY" "$CAFE_TOSS_CLIENT_KEY" > frontend/local.properties
           chmod +x frontend/gradlew
           java -version
           xcodebuild -version
