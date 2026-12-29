@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>siso coffee</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>가까운 시소커피 매장을 찾고 현재 위치에서 매장까지의 거리를 표시하기 위해 앱 사용 중 위치를 이용합니다.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 </dict>

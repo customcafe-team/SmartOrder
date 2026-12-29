@@ -24,13 +24,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
+import com.cafeorder.app.repository.UserCouponRow
+import androidx.compose.runtime.LaunchedEffect
 import com.cafeorder.app.model.CheckoutDraft
+import com.cafeorder.app.model.TossPaymentPresenter
+import com.cafeorder.app.model.PersonalPaymentRetryOutcome
+import com.cafeorder.app.model.couponSeoulTime
+import com.cafeorder.app.model.checkoutCouponChoices
 import com.cafeorder.app.model.MAX_ORDER_REQUEST_LENGTH
 import com.cafeorder.app.model.OrderServiceType
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.toWon
 import com.cafeorder.app.ui.components.LoadingRingOverlay
 import com.cafeorder.app.ui.components.MenuThumbnail
+import com.cafeorder.app.ui.components.rememberCouponNow
 import com.cafeorder.app.ui.theme.*
 
 @Composable
@@ -40,12 +47,63 @@ fun CheckoutScreen(
     onDraftChange: (CheckoutDraft) -> Unit,
     onBack: () -> Unit,
     onPayment: () -> Unit,
+    onOpenCoupons: () -> Unit,
+    onLoadCoupons: (suspend () -> Result<List<UserCouponRow>>)? = null,
+    paymentPresenter: TossPaymentPresenter? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    val payment = state.personalPayment
+    var submitting by remember(state) { mutableStateOf(false) }
+    val paymentBusy = submitting || payment.busy || payment.widgetOpen
     val branch = state.checkoutBranch
-    val ready = state.canOrderCart && branch != null && draft.serviceType != null
+    val now = rememberCouponNow()
+    val seoulTime = couponSeoulTime(now)
+    LaunchedEffect(state, now) { state.expireCheckoutCoupon(now) }
+    val coupons = rememberCheckoutCouponSnapshot(state, onLoadCoupons, seoulTime)
+    // A released coupon reservation may become available again when returning to Checkout.
+    LaunchedEffect(state, payment.canRetry, state.restoringCheckoutCoupon) {
+        if (payment.canRetry || state.restoringCheckoutCoupon) coupons.retry()
+    }
+    val availableCount = checkoutCouponChoices(coupons.coupons, state.checkoutTotal, seoulTime).count { it.eligible }
+    val ready = !paymentBusy && !state.restoringCheckoutCoupon && state.canOrderCheckout && branch != null && draft.serviceType != null &&
+        (state.selectedCoupon == null || (!coupons.loading && state.canApplyCheckoutCoupon(checkNotNull(state.selectedCoupon), now)))
+
+    // Stay on the reviewed checkout while the reservation and native widget are active.
+    // A receipt, unresolved result, or verified failure needs the separate payment screen.
+    fun finishPaymentFlow() {
+        if (payment.receipt != null || payment.unresolved ||
+            (payment.canRetry && payment.retryOutcome == PersonalPaymentRetryOutcome.FAILED)) {
+            onPayment()
+        } else {
+            // A normal widget close returns to this same screen. Revalidate the old
+            // selection and refresh any released coupon just as recovery does.
+            if (payment.canRetry) state.restorePaymentCheckout()?.let(onDraftChange)
+            payment.message?.let(state::showFeedback)
+            if (!payment.canRetry) coupons.retry()
+        }
+        submitting = false
+    }
+
+    fun startPayment() {
+        if (submitting || !ready || !state.acknowledgeCheckoutCouponPrice()) return
+        val presenter = paymentPresenter
+        if (!state.tossPaymentsEnabled || state.testOrdersEnabled || presenter == null) {
+            onPayment()
+            return
+        }
+        submitting = true
+        scope.launch {
+            state.startPersonalPayment(draft)
+            if (!payment.canOpenWidget ||
+                !presentTossPayment(payment, presenter, scope, ::finishPaymentFlow)) {
+                finishPaymentFlow()
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("주문하기", onBack)
+            ScreenHeader("주문하기", onBack, backEnabled = !paymentBusy)
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -73,7 +131,7 @@ fun CheckoutScreen(
                                     .background(if (selected) Cream else Paper)
                                     .border(if (selected) 1.5.dp else 1.dp,
                                         if (selected) Walnut else Hairline, shape)
-                                    .selectable(selected = selected, role = Role.RadioButton,
+                                    .selectable(selected = selected, enabled = !paymentBusy, role = Role.RadioButton,
                                         onClick = { onDraftChange(draft.copy(serviceType = type)) })
                                     .padding(horizontal = 8.dp, vertical = 5.dp),
                                 contentAlignment = Alignment.Center,
@@ -88,14 +146,25 @@ fun CheckoutScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("주문 메뉴", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text("${state.cartCount}개", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text("${state.checkoutCount}개", color = Muted, style = MaterialTheme.typography.labelMedium)
                     }
                     CheckoutMenuSummary(state)
+                }
+                if (onLoadCoupons != null) {
+                    CheckoutCouponSummary(
+                        discount = state.selectedCouponDiscount,
+                        availableCount = availableCount,
+                        loading = coupons.loading,
+                        failed = coupons.failed,
+                        onClick = onOpenCoupons,
+                        enabled = !paymentBusy,
+                    )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("요청사항", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = draft.request,
+                        enabled = !paymentBusy,
                         onValueChange = {
                             if (it.length <= MAX_ORDER_REQUEST_LENGTH) onDraftChange(draft.copy(request = it))
                         },
@@ -121,34 +190,45 @@ fun CheckoutScreen(
                 Modifier.fillMaxWidth().background(Paper).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!state.canOrderCart || branch == null) {
-                    Text("장바구니와 매장 상태를 다시 확인해 주세요.", color = Muted,
+                if (!paymentBusy && (!state.canOrderCheckout || branch == null)) {
+                    Text("선택한 메뉴 또는 매장 정보가 변경되었어요. 장바구니에서 다시 확인해 주세요.", color = Muted,
                         style = MaterialTheme.typography.bodySmall)
+                }
+                if (state.selectedCouponDiscount > 0) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("메뉴 합계", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(state.checkoutTotal.toWon(), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("쿠폰 할인", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("-${state.selectedCouponDiscount.toWon()}", style = MaterialTheme.typography.bodySmall, color = Walnut)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("총 주문 금액",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Muted)
-                    Text(state.cartTotal.toWon(), style = MaterialTheme.typography.titleLarge)
+                    Text(state.payableCheckoutTotal.toWon(), style = MaterialTheme.typography.titleLarge)
                 }
                 Button(
-                    onClick = onPayment, enabled = ready,
+                    onClick = ::startPayment, enabled = ready,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                 ) {
-                    Text("결제하기",
+                    Text(if (paymentBusy) "결제 확인 중…" else "${state.payableCheckoutTotal.toWon()} 결제하기",
                         style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
-        LoadingRingOverlay(state.hasRemoteCart && !state.cartReady && state.cartError == null, Modifier.matchParentSize())
+        LoadingRingOverlay(paymentBusy || (state.hasRemoteCart && !state.cartReady && state.cartError == null),
+            Modifier.matchParentSize())
     }
 }
 
 /** A read-only compact review: no cart mutations or independent price calculations. */
 @Composable
 private fun CheckoutMenuSummary(state: AppState) {
-    var expanded by remember(state.cart.map { it.key }) { mutableStateOf(false) }
-    val visibleItems = if (expanded) state.cart.toList() else state.cart.take(3)
+    var expanded by remember(state.checkoutItems.map { it.key }) { mutableStateOf(false) }
+    val visibleItems = if (expanded) state.checkoutItems else state.checkoutItems.take(3)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         visibleItems.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = Hairline)
@@ -171,7 +251,7 @@ private fun CheckoutMenuSummary(state: AppState) {
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (state.cart.size > 3) {
+        if (state.checkoutItems.size > 3) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -186,7 +266,7 @@ private fun CheckoutMenuSummary(state: AppState) {
     }
 }
 
-/** This explicitly opt-in development screen creates test records, never real payments. */
+/** Route either the legacy test-order screen or the opt-in sandbox payment screen. */
 @Composable
 fun PaymentScreen(
     state: AppState,
@@ -196,12 +276,26 @@ fun PaymentScreen(
     onOpenReceipt: (String) -> Unit,
     onOpenCart: () -> Unit,
     onDone: () -> Unit,
+    paymentPresenter: TossPaymentPresenter? = null,
+    canReviewCheckout: Boolean = false,
+    onRetryCheckout: () -> Unit = onOpenCart,
 ) {
+    // A pending test order must still use the test-order recovery path.
+    if (state.personalPayment.unresolved || (state.tossPaymentsEnabled && !state.hasUnresolvedTestOrder)) {
+        TossCheckoutScreen(state, paymentPresenter, onBack, onOpenHistory, onOpenReceipt, onDone,
+            canReviewCheckout = canReviewCheckout, onRetryCheckout = onRetryCheckout)
+        return
+    }
     val scope = rememberCoroutineScope()
     val receipt = state.testOrderReceipt
     val attempt = state.pendingTestOrder
     val busy = state.testOrderBusy
-    val amount = attempt?.expectedAmount ?: state.cartTotal
+    val now = rememberCouponNow()
+    LaunchedEffect(state, now, busy, attempt?.idempotencyKey) {
+        if (!busy && attempt == null) state.expireCheckoutCoupon(now, requireReview = true)
+    }
+    val couponInvalidNow = state.selectedCoupon?.let { !state.canApplyCheckoutCoupon(it, now) } == true
+    val amount = attempt?.expectedAmount ?: state.payableCheckoutTotal
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(if (state.testOrdersEnabled) "테스트 주문" else "결제",
@@ -235,15 +329,24 @@ fun PaymentScreen(
                     Text(state.branches.firstOrNull { it.id == attempt.storeId }?.name ?: "주문 매장 확인 필요")
                     Text(if (attempt.pickupMode == "STORE") "매장 이용" else "포장")
                     Text("주문 요청 당시 금액: ${attempt.expectedAmount.toWon()}")
+                    if (attempt.expectedDiscountAmount > 0) Text("쿠폰 할인: ${attempt.expectedDiscountAmount.toWon()}", color = Walnut)
                     Text("동일한 주문 키로만 다시 확인해요. 새로운 주문을 만들지 않아요.", color = Muted)
                 } else if (!state.hasUnresolvedTestOrder) {
                     Text(state.checkoutBranch?.name ?: "주문 매장 확인 필요")
                     Text(draft.serviceType?.label ?: "이용 방법 확인 필요")
                     OrderSummary(state)
+                    if (state.selectedCouponDiscount > 0) {
+                        Text("쿠폰 할인 -${state.selectedCouponDiscount.toWon()}", color = Walnut)
+                    }
                     if (draft.request.isNotBlank()) {
                         Text("요청사항", style = MaterialTheme.typography.titleMedium)
                         Text(draft.request)
                     }
+                }
+                if (!busy && attempt == null && !state.hasUnresolvedTestOrder && !state.canOrderCheckout &&
+                    state.testOrderError == null && state.testOrdersEnabled) {
+                    Text("선택한 메뉴 또는 매장 정보가 변경되었어요. 장바구니에서 다시 확인해 주세요.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 state.testOrderError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
@@ -260,11 +363,15 @@ fun PaymentScreen(
                 Text("테스트 주문 금액 ${amount.toWon()}", style = MaterialTheme.typography.titleLarge)
                 Button(onClick = { scope.launch { state.submitTestOrder(draft) } },
                     enabled = !busy && !state.cartBusy &&
-                        (attempt != null || (!state.hasUnresolvedTestOrder && state.canOrderCart && state.checkoutBranch != null && draft.serviceType != null)),
+                        (attempt != null || (!state.hasUnresolvedTestOrder && !state.couponPriceReviewRequired &&
+                            !couponInvalidNow && state.canOrderCheckout && state.checkoutBranch != null && draft.serviceType != null)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(8.dp)) {
                     Text(if (busy) "주문 확인 중…" else if (attempt != null) "이전 주문 결과 다시 확인" else "테스트 주문 확정")
                 }
-                if (state.testOrderError != null && !state.hasUnresolvedTestOrder) {
+                if (state.couponPriceReviewRequired && !state.hasUnresolvedTestOrder) {
+                    OutlinedButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)) { Text("주문 금액 다시 확인") }
+                } else if (!state.hasUnresolvedTestOrder && (state.testOrderError != null || (!busy && !state.canOrderCheckout))) {
                     OutlinedButton(onClick = onOpenCart, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp)) { Text("장바구니 다시 확인") }
                 }
@@ -283,7 +390,7 @@ fun PaymentScreen(
 
 @Composable
 private fun OrderSummary(state: AppState) {
-    state.cart.forEach { item ->
+    state.checkoutItems.forEach { item ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("${item.menu.name} × ${item.quantity}", style = MaterialTheme.typography.titleMedium)

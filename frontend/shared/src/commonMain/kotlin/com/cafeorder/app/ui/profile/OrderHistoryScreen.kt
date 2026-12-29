@@ -16,7 +16,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cafeorder.app.AppState
 import com.cafeorder.app.model.HistoryOrder
+import com.cafeorder.app.model.PersonalReorderPlan
+import com.cafeorder.app.model.PersonalReorderResult
+import com.cafeorder.app.model.canReorderPersonal
+import com.cafeorder.app.ui.components.CafeAlertDialog
+import com.cafeorder.app.ui.components.CafeDialogButton
+import kotlinx.coroutines.launch
 import com.cafeorder.app.model.GroupHistoryStatus
 import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.OrderHistoryFilter
@@ -43,7 +50,7 @@ fun OrderHistoryScreen(
     RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("주문 내역", onBack)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().padding(horizontal = CardListGutter, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OrderHistoryFilter.entries.forEach { option ->
                     FilterChip(selected = filter == option, onClick = { onFilterChange(option) },
@@ -83,7 +90,7 @@ fun OrderHistoryScreen(
                         }
                     } else {
                         LazyColumn(Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = CardListGutter, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (filter != OrderHistoryFilter.PERSONAL && groupNotice) {
                                 item(key = "group-history-notice") {
@@ -129,7 +136,7 @@ private fun HistoryOrderCard(order: HistoryOrder, onOpen: () -> Unit) {
                     color = Walnut, style = MaterialTheme.typography.labelSmall)
                 if (order.clockLabel.isNotEmpty()) Text(order.clockLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.weight(1f))
-                Text(order.statusLabel, color = Walnut, style = MaterialTheme.typography.labelMedium)
+                Text(order.statusLabel, color = order.statusColor(), style = MaterialTheme.typography.labelMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(order.storeName, Modifier.weight(1f), color = Espresso, style = MaterialTheme.typography.titleMedium,
@@ -157,14 +164,20 @@ fun OrderDetailScreen(
     orderId: String,
     history: OrderHistory,
     onBack: () -> Unit,
+    state: AppState,
+    onOpenCart: () -> Unit,
     onRetry: (() -> Unit)? = null,
     refreshing: Boolean = false,
 ) {
     val visible = history.forAccount(userId)
     val order = visible.find(userId, orderId)
-    RefreshableContent(refreshing, { onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
+    val scope = rememberCoroutineScope()
+    var reviewed by remember(state, orderId) { mutableStateOf<PersonalReorderPlan?>(null) }
+    var reviewNotice by remember(state, orderId) { mutableStateOf<String?>(null) }
+    var reorderBusy by remember(state, orderId) { mutableStateOf(false) }
+    RefreshableContent(refreshing || reorderBusy, { if (!reorderBusy) onRetry?.invoke() }, Modifier.fillMaxSize().background(Paper)) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("주문 상세", onBack)
+            ScreenHeader("주문 상세", if (reorderBusy) null else onBack)
             if (visible == OrderHistory.Loading) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PageLoadingRing() }
             } else if (visible == OrderHistory.Error) {
@@ -219,9 +232,138 @@ fun OrderDetailScreen(
                         }
                     }
                 }
+                if (order.canReorderPersonal && state.hasRemoteCart) {
+                    HorizontalDivider(color = Hairline)
+                    Button(
+                        onClick = {
+                            if (!reorderBusy) {
+                                reorderBusy = true
+                                scope.launch {
+                                    try {
+                                        reviewNotice = null
+                                        val plan = state.preparePersonalReorder(order)
+                                        if (plan != null) reviewed = plan
+                                        else state.showFeedback("현재 매장과 장바구니 정보를 확인해 주세요.")
+                                    } finally { reorderBusy = false }
+                                }
+                            }
+                        },
+                        enabled = !reorderBusy && !refreshing && state.canPreparePersonalReorder,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("다시 담기") }
+                }
             }
         }
     }
+    val plan = reviewed
+    if (plan != null && order != null) {
+        PersonalReorderDialog(
+            plan = plan, notice = reviewNotice, busy = reorderBusy,
+            canConfirm = state.canPreparePersonalReorder && order.canReorderPersonal && !refreshing,
+            onDismiss = { if (!reorderBusy) reviewed = null },
+            onConfirm = {
+                if (!reorderBusy && plan.availableLines.isNotEmpty()) {
+                    reorderBusy = true
+                    scope.launch {
+                        try {
+                            when (val result = state.confirmPersonalReorder(order, plan)) {
+                                is PersonalReorderResult.Added -> {
+                                    reviewed = null
+                                    state.showFeedback(if (result.skipped > 0)
+                                        "가능한 메뉴 ${result.quantity}개가 장바구니에 추가되었습니다."
+                                        else "장바구니에 추가되었습니다.")
+                                    onOpenCart()
+                                }
+                                is PersonalReorderResult.Changed -> {
+                                    reviewed = result.plan
+                                    reviewNotice = "매장 또는 메뉴 정보가 변경되었어요. 다시 확인해 주세요."
+                                }
+                                is PersonalReorderResult.Failed -> {
+                                    if (result.mayHaveChangedCart) {
+                                        reviewed = null
+                                        state.showFeedback(result.message)
+                                        onOpenCart()
+                                    } else reviewNotice = result.message
+                                }
+                            }
+                        } finally { reorderBusy = false }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PersonalReorderDialog(
+    plan: PersonalReorderPlan,
+    notice: String?,
+    busy: Boolean,
+    canConfirm: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val available = plan.availableLines
+    CafeAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("이전 주문 다시 담기") },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("현재 주문 매장", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text(plan.storeName, color = Espresso, style = MaterialTheme.typography.titleMedium)
+                notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (available.isNotEmpty()) {
+                    HorizontalDivider(color = Hairline)
+                    Text("담을 메뉴", color = Espresso, style = MaterialTheme.typography.titleMedium)
+                    available.forEach { line ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("${line.menuName} × ${line.quantity}", Modifier.weight(1f), color = Espresso,
+                                    style = MaterialTheme.typography.bodyMedium)
+                                Text(line.lineAmount?.toWon().orEmpty(), color = Espresso, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (line.optionLabel.isNotBlank())
+                                Text(line.optionLabel, style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("추가 금액 (현재 가격)", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(plan.totalAmount.toWon(), color = Walnut, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (plan.unavailableLines.isNotEmpty()) {
+                    HorizontalDivider(color = Hairline)
+                    Text("담을 수 없는 메뉴", color = Danger, style = MaterialTheme.typography.titleMedium)
+                    plan.unavailableLines.forEach { line ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${line.menuName} × ${line.quantity}", color = Espresso)
+                            Text(line.unavailableReason.orEmpty(), color = Danger, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(if (available.isEmpty()) "현재 담을 수 있는 메뉴가 없어요."
+                        else "위 메뉴는 제외하고 나머지 메뉴만 담아요.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+            }
+        },
+        confirmButton = {
+            if (available.isEmpty()) CafeDialogButton(onClick = onDismiss, enabled = !busy) { Text("확인") }
+            else CafeDialogButton(onClick = onConfirm, enabled = !busy && canConfirm) {
+                Text(if (busy) "담는 중…" else if (plan.unavailableLines.isEmpty()) "장바구니 담기" else "가능한 메뉴 담기")
+            }
+        },
+        dismissButton = if (available.isEmpty()) null else ({
+            CafeDialogButton(primary = false, onClick = onDismiss, enabled = !busy) { Text("취소") }
+        }),
+    )
+}
+
+/** Use the same semantic colors in history cards and the order detail header. */
+private fun HistoryOrder.statusColor() = when (status) {
+    "PENDING_PAYMENT" -> if (paymentStatus == "PENDING") Muted else Danger
+    "EXPIRED", "CANCELLED" -> Danger
+    else -> Walnut
 }
 
 /** Compact status stepper; no per-stage timestamps are implied. */
@@ -232,13 +374,14 @@ private fun OrderProgressTimeline(order: HistoryOrder) {
         Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = Espresso)
+        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = order.statusColor())
         if (stage != null) {
             OrderProgressSteps(stage, foreground = Walnut, background = Cream,
                 pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
         } else {
             // Cancellation/refund or an unverified payment is not a normal progress sequence.
-            if (order.status != "CANCELLED" && order.status != "REFUNDED") {
+            if (order.status != "CANCELLED" && order.status != "REFUNDED" &&
+                order.statusLabel != order.paymentStatusLabel) {
                 Text(order.paymentStatusLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }

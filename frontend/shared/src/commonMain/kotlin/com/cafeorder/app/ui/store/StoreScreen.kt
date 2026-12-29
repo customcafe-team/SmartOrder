@@ -54,7 +54,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = CompactListGutter, end = CompactListGutter, top = 2.dp, bottom = 6.dp)) {
                 FavoriteTab.entries.forEach { tab ->
                     val selected = state.favoriteTab == tab
                     Column(
@@ -72,7 +72,7 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
             }
             if (state.favoriteTab == FavoriteTab.STORE && state.favoritesReady) {
                 // 현재 주문 지점은 정보만 표시한다. 변경은 메뉴 탭에서 가능하다.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = CardListGutter, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("현재 주문 지점", style = MaterialTheme.typography.labelSmall, color = Muted)
@@ -85,8 +85,8 @@ fun StoreScreen(state: AppState, onChangeBranch: () -> Unit) {
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                contentPadding = if (storeTab) PaddingValues(20.dp)
-                    else PaddingValues(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                contentPadding = if (storeTab) PaddingValues(horizontal = CardListGutter, vertical = 20.dp)
+                    else PaddingValues(start = CompactListGutter, end = CompactListGutter, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(if (storeTab) 12.dp else 0.dp),
             ) {
                 // Keep a scrollable container even when the list is empty or a request fails.

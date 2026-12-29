@@ -1,6 +1,7 @@
-package com.cafeorder.app.ui.main
+﻿package com.cafeorder.app.ui.main
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,8 @@ fun MainScreen(
     onOpenGroup: (String) -> Unit,
     onChangeBranch: () -> Unit,
     onOpenMenuSearch: () -> Unit,
+    onOpenSeasonalBanner: (String) -> Unit,
+    onOpenCoupons: () -> Unit,
     accountProfile: AccountProfile?,
     profileLoading: Boolean,
     profileError: Boolean,
@@ -86,10 +89,16 @@ fun MainScreen(
     val visibleInbox = notificationInbox.forAccount(if (signedIn) user?.id else null)
     val initializing = sessionStatus == SessionStatus.Initializing
     val menu = state.menuDetail
+    val listPage = Triple("main-tab", state.currentTab, state.tabSelectionVersion)
+    RegisterBackPreviewPage(
+        pageKey = if (menu == null) listPage else listPage to menu.id,
+        backPageKey = if (menu != null) listPage else null,
+    )
     PageMotion(
         pageKey = menu?.id,
         direction = if (menu != null) PageMotionDirection.FORWARD else PageMotionDirection.BACK,
         modifier = Modifier.fillMaxSize(),
+        retainPageState = true, stateOwner = state,
     ) {
         Column(Modifier.fillMaxSize()) {
             if (menu != null) {
@@ -111,7 +120,7 @@ fun MainScreen(
                 PageMotion(state.currentTab to state.tabSelectionVersion, PageMotionDirection.TAB, Modifier.weight(1f).fillMaxWidth()) {
                     key(state.currentTab, state.tabSelectionVersion) {
                         when (state.currentTab) {
-                            MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired, onOpenMenuSearch)
+                            MainTab.MENU -> MenuScreen(state, onOpenCart, onChangeBranch, onLoginRequired, onOpenMenuSearch, onOpenSeasonalBanner)
                             MainTab.STORE -> if (signedIn) StoreScreen(state, onChangeBranch)
                                 else MemberAccessScreen("찜", true, initializing, auth != null, onLoginRequired)
                             MainTab.NOTIFICATIONS -> if (signedIn) NotificationScreen(
@@ -132,13 +141,11 @@ fun MainScreen(
                                 GroupListScreen(groupDirectory, onOpenGroup, onCreateGroup, onJoinGroup, state.pinnedGroupIds, groupActivity)
                             else MemberAccessScreen("그룹", !signedIn, initializing, auth != null, onLoginRequired)
                             MainTab.MY -> Box(Modifier.fillMaxSize()) {
-                                ProfileScreen(auth, sessionStatus, accountProfile,
+                                ProfileScreen(
+                                auth, sessionStatus, accountProfile,
                                     profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
-                                    onOpenFavorites = { state.selectMainTab(MainTab.STORE) },
-                                    onOpenGroups = { state.selectMainTab(MainTab.GROUP) },
-                                    onOpenNotifications = { state.selectMainTab(MainTab.NOTIFICATIONS) },
-                                    onFindStore = onChangeBranch,
-                                    onOpenMembershipGrade = onOpenMembershipGrade)
+                                    onOpenMembershipGrade = onOpenMembershipGrade,
+                                    onOpenCoupons = onOpenCoupons)
                                 LoadingRingOverlay(profileRefreshing, Modifier.matchParentSize())
                             }
                         }
@@ -303,3 +310,8 @@ private fun TabIcon(tab: MainTab, selected: Boolean) {
         }
     }
 }
+
+
+
+
+

@@ -24,11 +24,22 @@ require(cafeKey.isEmpty() || Regex("sb_publishable_[A-Za-z0-9_-]+").matches(cafe
 }
 // Opt-in for the development RPC only. Never enable in a distributed production build.
 val testOrdersEnabled = cafeLocalProperties.getProperty("cafe.testOrders.enabled", "false").trim() == "true"
+// This first integration is sandbox-only, with a public payment-widget client key.
+val tossClientKey = cafeLocalProperties.getProperty("cafe.toss.clientKey", "").trim()
+require(tossClientKey.isEmpty() || Regex("test_gck_[A-Za-z0-9_-]+").matches(tossClientKey)) {
+    "Use only a Toss Payments test widget client key (test_gck_...) in local.properties"
+}
+val tossPaymentsEnabled = cafeLocalProperties.getProperty("cafe.toss.enabled", "false").trim() == "true"
+require(!tossPaymentsEnabled || (!testOrdersEnabled && tossClientKey.isNotEmpty())) {
+    "Toss sandbox payments require cafe.testOrders.enabled=false and a matching test widget client key"
+}
 val cafeConfigDir = layout.buildDirectory.dir("generated/cafeSupabaseConfig")
 val generateCafeSupabaseConfig = tasks.register("generateCafeSupabaseConfig") {
     inputs.property("projectUrl", cafeUrl)
     inputs.property("publishableKey", cafeKey)
     inputs.property("testOrdersEnabled", testOrdersEnabled)
+    inputs.property("tossClientKey", tossClientKey)
+    inputs.property("tossPaymentsEnabled", tossPaymentsEnabled)
     outputs.dir(cafeConfigDir)
     doLast {
         val output = outputs.files.singleFile.resolve("com/cafeorder/app/data/remote/CafeSupabaseConfig.kt")
@@ -39,6 +50,8 @@ val generateCafeSupabaseConfig = tasks.register("generateCafeSupabaseConfig") {
                 const val projectUrl = "${inputs.properties["projectUrl"]}"
                 const val publishableKey = "${inputs.properties["publishableKey"]}"
                 const val testOrdersEnabled = ${inputs.properties["testOrdersEnabled"]}
+                const val tossClientKey = "${inputs.properties["tossClientKey"]}"
+                const val tossPaymentsEnabled = ${inputs.properties["tossPaymentsEnabled"]}
             }
         """.trimIndent() + "\n")
     }
@@ -83,6 +96,7 @@ kotlin {
             implementation(libs.ktor.client.darwin)
         }
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
@@ -92,6 +106,7 @@ kotlin {
             implementation(libs.coil.network.ktor3)
             implementation(libs.supabase.auth)
             implementation(libs.supabase.postgrest)
+            implementation(libs.supabase.functions)
             implementation(libs.supabase.realtime)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

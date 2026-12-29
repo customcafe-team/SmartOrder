@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.group
 
 import androidx.compose.foundation.background
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +65,7 @@ fun GroupSettingsScreen(
     val self = group?.members?.firstOrNull { it.userId == owner }
     val busy = controller.refreshing || controller.writing
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    RegisterBackPreviewPage(page, if (page != SettingsPage.MAIN) SettingsPage.MAIN else null)
     var direction by remember { mutableStateOf(PageMotionDirection.FORWARD) }
     var input by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<String?>(null) }

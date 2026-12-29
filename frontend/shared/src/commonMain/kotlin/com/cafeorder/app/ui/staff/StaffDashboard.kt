@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.staff
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -53,10 +54,12 @@ fun AccountVerificationScreen(loading: Boolean, signingOut: Boolean, notice: Str
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("siso coffee", color = Walnut)
             if (loading) CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
-            Text(if (loading) "계정 권한 확인 중" else "계정 정보를 확인할 수 없어요", style = MaterialTheme.typography.titleLarge)
-            if (!loading) {
-                Text("활성 계정의 권한을 확인한 후 이용할 수 있어요.", color = Muted)
-                Button(onClick = onRetry, enabled = !signingOut) { Text("다시 확인") }
+            Text(if (loading) "잠시만 기다려 주세요" else "계정 정보를 확인할 수 없어요", style = MaterialTheme.typography.titleLarge)
+            if (loading) {
+                Text("연결이 지연되고 있어요.", color = Muted)
+            } else {
+                Text("연결 상태 또는 계정 상태를 확인해 주세요.", color = Muted)
+                Button(onClick = onRetry, enabled = !signingOut) { Text("다시 시도") }
             }
             OutlinedButton(onClick = onSignOut, enabled = !signingOut) { Text("로그아웃") }
             notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -75,6 +78,8 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     var selectedMenu by remember(repository) { mutableStateOf<MenuItem?>(null) }
     var selectedOrder by remember(repository) { mutableStateOf<StaffOrder?>(null) }
     val detailOpen = selectedMenu != null || selectedOrder != null
+    RegisterBackPreviewPage(Triple(tab, selectedMenu?.id, selectedOrder?.id),
+        if (detailOpen) Triple(tab, null, null) else null)
     var wasDetailOpen by remember(repository) { mutableStateOf(detailOpen) }
     SideEffect { wasDetailOpen = detailOpen }
     LaunchedEffect(repository, revision, tab) {
@@ -98,6 +103,7 @@ fun StaffDashboard(profile: AccountProfile, email: String?, repository: StaffRep
     Column(Modifier.fillMaxSize().background(Paper)) {
         PageMotion(
             pageKey = Triple(tab, selectedMenu?.id, selectedOrder?.id),
+            retainPageState = true, stateOwner = repository,
             direction = when {
                 detailOpen -> PageMotionDirection.FORWARD
                 wasDetailOpen -> PageMotionDirection.BACK

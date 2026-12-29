@@ -13,10 +13,20 @@ data class PendingTestOrder(
     val requestNote: String,
     val expectedAmount: Int,
     val cartRows: List<ServerCartItem>,
+    // Older persisted attempts must still retry the original all-cart RPC.
+    val selectedOnly: Boolean = false,
+    // Persist the exact coupon and net preview with the original idempotency key.
+    val userCouponId: String? = null,
+    val expectedDiscountAmount: Int = 0,
 ) {
+    // Compare the fresh gross subtotal against the original gross subtotal, not the discounted amount.
     fun matches(rows: List<ServerCartItem>, amount: Int, branchId: String?): Boolean =
-        branchId == storeId && amount == expectedAmount &&
-            cartRows.sortedBy { it.id } == rows.sortedBy { it.id }
+        branchId == storeId && expectedAmount >= 0 && expectedDiscountAmount >= 0 &&
+            (if (userCouponId == null) expectedDiscountAmount == 0
+            else selectedOnly && userCouponId.isNotBlank() && expectedDiscountAmount > 0) &&
+            amount > 0 && amount.toLong() == expectedAmount.toLong() + expectedDiscountAmount.toLong() &&
+            (if (selectedOnly) sameSelectedServerRows(cartRows, rows)
+            else cartRows.sortedBy { it.id } == rows.sortedBy { it.id })
 }
 
 data class TestOrderReceipt(

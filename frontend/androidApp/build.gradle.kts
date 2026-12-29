@@ -15,6 +15,8 @@ dependencies {
     coreLibraryDesugaring(libs.android.desugar)
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.toss.android.sdk)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)

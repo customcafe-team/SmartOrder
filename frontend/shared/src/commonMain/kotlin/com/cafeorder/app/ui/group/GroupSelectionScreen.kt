@@ -129,8 +129,17 @@ internal fun GroupSelectionScreen(
         state.menus.filter { it.storeId == data.storeId && it.visibleInCatalog }
     }.orEmpty()
     val detail = branchMenus.firstOrNull { it.id == detailId }
+    val currentPage = Triple(sessionId, detail?.id, showCart)
+    val previousPage = when {
+        detail != null -> Triple(sessionId, null, showCart)
+        showCart -> Triple(sessionId, null, false)
+        !changed -> "group-room"
+        else -> "confirm-discard" // Back asks for confirmation; it does not leave the draft yet.
+    }
+    RegisterBackPreviewPage(currentPage, previousPage)
 
-    PageMotion(detailId ?: if (showCart) "group-cart" else "group-menu", direction, Modifier.fillMaxSize()) {
+    PageMotion(detailId ?: if (showCart) "group-cart" else "group-menu", direction, Modifier.fillMaxSize(),
+        retainPageState = true, stateOwner = sessionId) {
         if (detail != null && current != null) {
             val leftByStock = detail.stockQuantity?.toLong()?.minus(draft.filter { it.menu.id == detail.id }.groupQuantity())
                 ?: MAX_CART_QUANTITY.toLong()

@@ -1,4 +1,4 @@
-package com.cafeorder.app.navigation
+﻿package com.cafeorder.app.navigation
 
 /** 화면 이동 단위. 메인(탭 5개) 안쪽 이동은 AppState.currentTab 이 담당. */
 sealed interface Route {
@@ -14,9 +14,14 @@ sealed interface Route {
     data class OrderDetail(val ownerId: String, val orderId: String) : Route
     data object Cart : Route
     data object Checkout : Route
+    data object CheckoutCoupons : Route
     data object Payment : Route
     data class GroupDetail(val ownerId: String, val groupId: String) : Route
     data class GroupSettings(val ownerId: String, val groupId: String) : Route
     data class GroupCreate(val ownerId: String) : Route
     data class GroupJoin(val ownerId: String) : Route
+    data class SeasonalDetail(val bannerId: String) : Route
+    data object Coupons : Route
 }
+
+

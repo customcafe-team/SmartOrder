@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 interface CafeLocalStore {
     fun read(key: String): String?
     fun write(key: String, value: String)
+    fun writeDurable(key: String, value: String) = write(key, value)
 }
 
 @Composable

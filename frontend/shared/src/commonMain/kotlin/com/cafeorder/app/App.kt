@@ -1,4 +1,4 @@
-package com.cafeorder.app
+﻿package com.cafeorder.app
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -53,7 +53,9 @@ import com.cafeorder.app.ui.group.GroupMembershipFormScreen
 import com.cafeorder.app.ui.main.CartScreen
 import com.cafeorder.app.ui.main.CartSyncStatus
 import com.cafeorder.app.ui.main.CheckoutScreen
+import com.cafeorder.app.ui.main.CheckoutCouponScreen
 import com.cafeorder.app.ui.main.PaymentScreen
+import com.cafeorder.app.model.TossPaymentPresenter
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.OrderHistoryFilter
@@ -65,6 +67,8 @@ import com.cafeorder.app.ui.profile.OrderDetailScreen
 import com.cafeorder.app.ui.profile.MemberAccessScreen
 import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.menu.MenuSearchScreen
+import com.cafeorder.app.ui.menu.SeasonalBannerDetailScreen
+import com.cafeorder.app.ui.profile.CouponsScreen
 import com.cafeorder.app.ui.menu.MenuDetailWindowState
 import com.cafeorder.app.ui.menu.LocalMenuDetailWindow
 import com.cafeorder.app.ui.menu.LocalMenuDetailHost
@@ -87,25 +91,12 @@ import com.cafeorder.app.model.NotificationInbox
 import kotlinx.coroutines.launch
 
 @Composable
-fun App() {
+fun App(paymentPresenter: TossPaymentPresenter? = null) {
     AppTheme {
         var showSplash by remember { mutableStateOf(true) }
         LaunchedEffect(Unit) {
             delay(1500L)
             showSplash = false
-        }
-        if (showSplash) {
-            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(Res.drawable.siso_splash_logo),
-                        contentDescription = "siso coffee",
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.74f),
-                        contentScale = ContentScale.Fit,
-                    )
-                }
-            }
-            return@AppTheme
         }
         val storage = rememberCafeLocalStore()
         val auth = remember { CafeAuthRepository.instance }
@@ -121,7 +112,9 @@ fun App() {
             }, remoteFavorites = userId?.let { checkNotNull(auth).favoritesFor(it) },
                 favoriteScope = favoriteScope,
                 remoteOrders = userId?.let { checkNotNull(auth).ordersFor(it) },
-                testOrdersEnabled = CafeSupabaseConfig.testOrdersEnabled)
+                testOrdersEnabled = CafeSupabaseConfig.testOrdersEnabled,
+                tossPaymentsEnabled = CafeSupabaseConfig.tossPaymentsEnabled,
+                tossClientKey = CafeSupabaseConfig.tossClientKey)
         }
         DisposableEffect(state) {
             onDispose { state.cancelFavoriteRequests() }
@@ -186,6 +179,8 @@ fun App() {
             }
         }
         val backStack = remember { mutableStateListOf<Route>(Route.Main) }
+        val entryIds = remember { mutableStateListOf(0L) }
+        var nextEntryId by remember { mutableStateOf(0L) }
         var pageDirection by remember { mutableStateOf(PageMotionDirection.FORWARD) }
         LaunchedEffect(notificationController, backStack.last(), state.currentTab, state.tabSelectionVersion) {
             if (backStack.last() == Route.Main && state.currentTab == MainTab.NOTIFICATIONS)
@@ -300,27 +295,34 @@ fun App() {
         }
         // Recover a pending attempt even when the cart was already cleared by the server.
         LaunchedEffect(state, customerReady) {
-            if (userId != null && customerReady && state.hasUnresolvedTestOrder && backStack.last() != Route.Payment) {
+            if (userId != null && customerReady && state.hasUnresolvedOrder && backStack.last() != Route.Payment) {
                 pageDirection = PageMotionDirection.FORWARD
                 backStack.clear()
+                entryIds.clear()
                 backStack.add(Route.Main)
+                entryIds.add(++nextEntryId)
                 backStack.add(Route.Payment)
+                entryIds.add(++nextEntryId)
             }
         }
         fun push(r: Route) {
             pageDirection = if (r is Route.GroupSettings) PageMotionDirection.SLIDE_FORWARD else PageMotionDirection.FORWARD
             backStack.add(r)
+            entryIds.add(++nextEntryId)
         }
         fun pop() {
             if (backStack.size > 1) {
                 pageDirection = if (backStack.last() is Route.GroupSettings) PageMotionDirection.SLIDE_BACK else PageMotionDirection.BACK
                 backStack.removeAt(backStack.lastIndex)
+                entryIds.removeAt(entryIds.lastIndex)
             }
         }
         fun reset(r: Route) {
             pageDirection = PageMotionDirection.TAB
             backStack.clear()
+            entryIds.clear()
             backStack.add(r)
+            entryIds.add(++nextEntryId)
         }
 
         fun openAuth() {
@@ -349,10 +351,36 @@ fun App() {
                 finally { accountSigningOut = false }
             }
         }
+        // Start session/profile initialization while the existing branded splash is shown,
+        // rather than displaying a separate permission-check screen on normal startup.
+        val waitingForAccount = sessionStatus == SessionStatus.Initializing || (userId != null && profileLoading)
+        var slowAccountCheck by remember(waitingForAccount) { mutableStateOf(false) }
+        LaunchedEffect(waitingForAccount) {
+            if (waitingForAccount) {
+                delay(6_000L)
+                slowAccountCheck = true
+            }
+        }
+        if (showSplash || (waitingForAccount && !slowAccountCheck)) {
+            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(Res.drawable.siso_splash_logo),
+                        contentDescription = "siso coffee",
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.74f),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+            return@AppTheme
+        }
+        // For a slow/failed profile check keep the original account gate and its
+        // sign-out/retry actions. Never expose customer or staff features without verification.
         // Keep staff screens separate from customer navigation and local cart/group state.
         if (userId != null && !customerReady) {
             Surface(Modifier.fillMaxSize()) {
-                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding()) {
+                CafeInteractionHost(state, Modifier.fillMaxSize().safeDrawingPadding(),
+                    contentTopInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) {
                     if (staffProfile != null && !profileLoading && auth != null) {
                         key(userId, staffProfile.staffStoreId) {
                             val staff = remember(staffProfile, auth) { auth.staffFor(staffProfile) }
@@ -393,24 +421,37 @@ fun App() {
         val hasTopBanner = (showFavoriteStatus && !state.favoritesBusy && state.favoritesError != null) ||
             (showCartStatus && state.hasRemoteCart && !state.cartBusy && state.cartError != null)
         val isDetailHost = (currentRoute == Route.Main && state.menuDetail != null) ||
-            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail
+            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail || currentRoute is Route.SeasonalDetail
         val drawBehindStatus = isDetailHost && detailWindow.isActive(currentRoute) && !hasTopBanner
         val safeInsets = WindowInsets.safeDrawing
         val detailTop = if (drawBehindStatus) safeInsets.asPaddingValues().calculateTopPadding() else 0.dp
-        val rootInsets = if (drawBehindStatus)
-            safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-        else safeInsets
+        // Only seasonal posters extend behind the bottom system gesture area.
+        val posterBottomInset = if (drawBehindStatus && currentRoute is Route.SeasonalDetail)
+            safeInsets.asPaddingValues().calculateBottomPadding() else 0.dp
+        val rootInsets = if (drawBehindStatus) {
+            if (currentRoute is Route.SeasonalDetail) safeInsets.only(WindowInsetsSides.Horizontal)
+            else safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        } else safeInsets
         CompositionLocalProvider(
             LocalMenuDetailWindow provides detailWindow,
             LocalMenuDetailHost provides currentRoute,
             LocalMenuDetailTopInset provides detailTop,
         ) {
         Surface(Modifier.fillMaxSize()) {
-            CafeInteractionHost(state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets)) {
+            CafeInteractionHost(
+                state, Modifier.fillMaxSize().windowInsetsPadding(rootInsets),
+                entryId = entryIds.last(),
+                parentEntryId = entryIds.getOrNull(entryIds.lastIndex - 1),
+                activeEntryIds = entryIds.toList(),
+                contentTopInset = if (drawBehindStatus) 0.dp else safeInsets.asPaddingValues().calculateTopPadding(),
+                capturePreview = currentRoute != Route.Auth && currentRoute != Route.SignUp && currentRoute != Route.Payment,
+                interceptSystemBack = backStack.size > 1 || (currentRoute == Route.Main && state.menuDetail != null),
+            ) {
             Column(Modifier.fillMaxSize()) {
                 if (showFavoriteStatus) FavoriteSyncStatus(state)
                 if (showCartStatus) CartSyncStatus(state)
-                PageMotion(backStack.last(), pageDirection, Modifier.weight(1f).fillMaxSize()) {
+                PageMotion(entryIds.last(), pageDirection, Modifier.weight(1f).fillMaxSize(),
+                    retainPageState = true, stateOwner = state) {
                     when (val route = backStack.last()) {
                         Route.BranchSelect -> BranchSelectScreen(
                             state,
@@ -426,14 +467,28 @@ fun App() {
                             },
                             onLoginRequired = ::openAuth,
                         )
+                        Route.Coupons -> CouponsScreen(
+                            onBack = ::pop,
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
+                        )
+                        is Route.SeasonalDetail -> SeasonalBannerDetailScreen(
+                            bannerId = route.bannerId, state = state, onBack = ::pop,
+                            onGoOrder = { state.selectMainTab(MainTab.MENU); reset(Route.Main) },
+                            bottomInset = posterBottomInset,
+                            accountId = userId, accountReady = userId != null && customerReady,
+                            authLoading = sessionStatus == SessionStatus.Initializing,
+                            onLoginRequired = { if (auth == null) state.showFeedback("로그인 연결을 확인해 주세요.") else openAuth() },
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
+                            onClaimCoupon = { couponId -> auth?.claimCoupon(couponId) ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
+                        )
                         Route.MenuSearch -> MenuSearchScreen(state,
-                            onBack = ::pop, onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
+                            onBack = ::pop, onOpenCart = { push(if (state.hasUnresolvedOrder) Route.Payment else Route.Cart) },
                             onLoginRequired = ::openAuth)
                         Route.Main -> MainScreen(
                             state,
                             auth = auth,
                             sessionStatus = sessionStatus,
-                            onOpenCart = { push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Cart) },
+                            onOpenCart = { push(if (state.hasUnresolvedOrder) Route.Payment else Route.Cart) },
                             onOpenGroup = { id -> groupDirectory?.let { push(Route.GroupDetail(it.ownerId, id)) } },
                             groupDirectory = groupDirectory,
                             groupActivity = groupActivity,
@@ -441,6 +496,8 @@ fun App() {
                             onJoinGroup = { groupDirectory?.let { push(Route.GroupJoin(it.ownerId)) } },
                             onChangeBranch = { push(Route.BranchSelect) },
                             onOpenMenuSearch = { state.menuQuery = ""; state.retainSelectedBranch(); push(Route.MenuSearch) },
+                            onOpenSeasonalBanner = { bannerId -> push(Route.SeasonalDetail(bannerId)) },
+                            onOpenCoupons = { push(Route.Coupons) },
                             accountProfile = profile,
                             profileLoading = profileLoading,
                             profileError = profileError,
@@ -518,6 +575,7 @@ fun App() {
                         }
                         is Route.OrderDetail -> if (userId != null && userId == route.ownerId) {
                             OrderDetailScreen(userId, route.orderId, orderHistory, onBack = ::pop,
+                                state = state, onOpenCart = { push(if (state.hasUnresolvedOrder) Route.Payment else Route.Cart) },
                                 onRetry = { historyRetry++ }, refreshing = historyRefreshing)
                         } else {
                             MemberAccessScreen("주문 내역", userId == null, sessionStatus == SessionStatus.Initializing,
@@ -525,17 +583,49 @@ fun App() {
                         }
                         Route.Cart -> CartScreen(state, onBack = ::pop, onCheckout = {
                             if (userId == null) openAuth()
-                            else {
-                                state.beginTestCheckout()
+                            else if (state.hasUnresolvedOrder) push(Route.Payment)
+                            else if (state.beginTestCheckout()) {
                                 checkoutDraft = CheckoutDraft()
-                                push(if (state.hasUnresolvedTestOrder) Route.Payment else Route.Checkout)
+                                push(Route.Checkout)
                             }
                         })
-                        Route.Checkout -> CheckoutScreen(state, checkoutDraft,
+                        Route.Checkout -> CheckoutScreen(
+                            state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,
-                            onPayment = { push(Route.Payment) })
+                            onPayment = { push(Route.Payment) },
+                            paymentPresenter = paymentPresenter,
+                            onOpenCoupons = { push(Route.CheckoutCoupons) },
+                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) })
+                        Route.CheckoutCoupons -> if (userId != null && customerReady) {
+                            CheckoutCouponScreen(state, onBack = ::pop,
+                                onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) })
+                        } else {
+                            MemberAccessScreen("쿠폰 선택", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         Route.Payment -> if (userId != null && customerReady) {
                             PaymentScreen(state, checkoutDraft, onBack = ::pop,
+                                paymentPresenter = paymentPresenter,
+                                canReviewCheckout = if (state.personalPayment.canRetry) state.canRestorePaymentCheckout
+                                    else backStack.getOrNull(backStack.lastIndex - 1) == Route.Checkout &&
+                                        state.canOrderCheckout && checkoutDraft.serviceType != null,
+                                onRetryCheckout = {
+                                    if (!state.hasUnresolvedOrder) {
+                                        val parentIsCheckout = backStack.getOrNull(backStack.lastIndex - 1) == Route.Checkout
+                                        if (state.personalPayment.canRetry) {
+                                            val restoredDraft = state.restorePaymentCheckout()
+                                            if (restoredDraft != null) {
+                                                checkoutDraft = restoredDraft
+                                                if (parentIsCheckout) pop()
+                                                else { reset(Route.Main); push(Route.Cart); push(Route.Checkout) }
+                                            } else {
+                                                state.showFeedback("주문 정보를 다시 확인해 주세요.")
+                                                reset(Route.Main); push(Route.Cart)
+                                            }
+                                        } else if (parentIsCheckout && state.canOrderCheckout && checkoutDraft.serviceType != null) pop()
+                                        else { reset(Route.Main); push(Route.Cart) }
+                                    }
+                                },
                                 onOpenHistory = { state.currentTab = MainTab.MY; reset(Route.Main); push(Route.OrderHistory) },
                                 onOpenReceipt = { orderId ->
                                     state.currentTab = MainTab.MY
@@ -624,3 +714,12 @@ fun App() {
         }
     }
 }
+
+
+
+
+
+
+
+
+

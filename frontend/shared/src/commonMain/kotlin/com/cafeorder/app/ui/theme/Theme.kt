@@ -22,8 +22,12 @@ val Paper = Color(0xFFFFFCF8)
 val Muted = Color(0xFF796E64)
 val Hairline = Color(0xFFE3DAD0)
 
+// Shared customer list gutters. Keep inner card padding and detail-page spacing independent.
+val CompactListGutter = 12.dp
+val CardListGutter = 16.dp
+
 // Semantic colors: keep functional meaning, not independent decoration.
-val FavoriteRose = Color(0xFFC77A89)
+val FavoriteRose = Color(0xFF923A48)
 val Danger = Color(0xFF9C554A)
 val DangerSurface = Color(0xFFF3DED8)
 val Success = Color(0xFF4A7156)
