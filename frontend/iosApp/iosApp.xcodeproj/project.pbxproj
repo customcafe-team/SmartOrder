@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A4CEAD8144674E8EAC970A01 /* TossPayments in Frameworks */ = {isa = PBXBuildFile; productRef = A4CEAD8144674E8EAC970A02 /* TossPayments */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		4CABC639BFBFC38EC396FE8F /* SmartOrder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SmartOrder.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -41,6 +45,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A4CEAD8144674E8EAC970A01 /* TossPayments in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -85,6 +90,7 @@
 			);
 			name = iosApp;
 			packageProductDependencies = (
+				A4CEAD8144674E8EAC970A02 /* TossPayments */,
 			);
 			productName = iosApp;
 			productReference = 4CABC639BFBFC38EC396FE8F /* SmartOrder.app */;
@@ -114,6 +120,9 @@
 			);
 			mainGroup = AF29B4FD7A33D524AAB31BF8;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A4CEAD8144674E8EAC970A03 /* XCRemoteSwiftPackageReference "payment-sdk-ios" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1CA2A15F24530D1EEA45E447 /* Products */;
 			projectDirPath = "";
@@ -368,6 +377,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A4CEAD8144674E8EAC970A03 /* XCRemoteSwiftPackageReference "payment-sdk-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/tosspayments/payment-sdk-ios.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.1.36;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A4CEAD8144674E8EAC970A02 /* TossPayments */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A4CEAD8144674E8EAC970A03 /* XCRemoteSwiftPackageReference "payment-sdk-ios" */;
+			productName = TossPayments;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 38293DC5C979D95D55D65992 /* Project object */;
 }
