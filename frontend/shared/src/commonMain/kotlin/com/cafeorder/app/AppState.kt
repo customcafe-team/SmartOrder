@@ -105,6 +105,9 @@ class AppState(
     var selectedCoupon by mutableStateOf<UserCouponRow?>(null)
         private set
 
+    private var retryCouponId by mutableStateOf<String?>(null)
+    val restoringCheckoutCoupon: Boolean get() = retryCouponId != null
+
     var couponPriceReviewRequired by mutableStateOf(false)
         private set
 
@@ -121,6 +124,7 @@ class AppState(
 
     fun toggleCheckoutCoupon(coupon: UserCouponRow) {
         if (!canOrderCheckout) return
+        retryCouponId = null
         if (selectedCoupon?.id == coupon.id) selectedCoupon = null
         else if (canApplyCheckoutCoupon(coupon)) selectedCoupon = coupon
     }
@@ -152,6 +156,12 @@ class AppState(
     // Returning from payment or refreshing must not retain a used or changed coupon.
     fun reconcileCheckoutCoupons(coupons: List<UserCouponRow>) {
         if (testOrderBusy || hasUnresolvedOrder) return
+        retryCouponId?.let { id ->
+            retryCouponId = null
+            selectedCoupon = coupons.firstOrNull { it.id == id && canApplyCheckoutCoupon(it) }
+            if (selectedCoupon == null) showFeedback("기존 쿠폰을 사용할 수 없어요. 쿠폰을 다시 확인해 주세요.")
+            return
+        }
         if (expireCheckoutCoupon()) return
         val previous = selectedCoupon ?: return
         val latest = coupons.firstOrNull { it.id == previous.id }
@@ -363,6 +373,31 @@ class AppState(
         return selection.matches(live, serverCartRows, selectedBranch?.id) && cartItemsOrderEligible(live)
     }
     val canOrderCheckout: Boolean get() = !hasUnresolvedOrder && !cartBusy && checkoutStillMatches()
+    private fun retryPaymentSelection(): SelectedPersonalCheckout? {
+        if (!personalPayment.canRetry || hasUnresolvedOrder || cartBusy || !cartReady ||
+            !menuCatalogLoaded || isLoadingMenus || isLoadingBranches ||
+            menuLoadError != null || branchLoadError != null) return null
+        val retry = personalPayment.retryCheckout ?: return null
+        return retry.selection(cart, serverCartRows, selectedBranch?.id)
+            ?.takeIf { cartItemsOrderEligible(it.lines) }
+    }
+
+    val canRestorePaymentCheckout: Boolean get() = retryPaymentSelection() != null
+
+    /** Restore the original selected rows, not whatever happens to be checked in the cart. */
+    fun restorePaymentCheckout(): CheckoutDraft? {
+        val retry = personalPayment.retryCheckout ?: return null
+        val selection = retryPaymentSelection() ?: return null
+        checkoutSelection = selection
+        uncheckedCartKeys = cart.map { it.key }.toSet() - selection.keys
+        selectedCoupon = null
+        // Refresh coupons before reapplying; a used or expired coupon is never reused.
+        retryCouponId = retry.userCouponId
+        couponPriceReviewRequired = true
+        testOrderError = null
+        return retry.draft
+    }
+
     val hasRemoteCart: Boolean get() = remoteOrders != null
     val cartEditEligible: Boolean get() = !hasUnresolvedOrder && cartReady && (remoteOrders == null || (menuCatalogLoaded && !isLoadingMenus && menuLoadError == null))
     val canEditCart: Boolean get() = cartEditEligible && !cartBusy
@@ -395,10 +430,14 @@ class AppState(
         onSettled = { paid ->
             if (paid) checkoutSelection = null
             selectedCoupon = null
+            retryCouponId = null
             couponPriceReviewRequired = !paid
             // The server is authoritative. Do not remove cart rows locally.
             while (cartBusy) delay(50)
             refreshCart()
+            // Startup can already be loading the catalog. Wait and then refresh after
+            // the release so stock and availability include the released reservation.
+            while (branchRequestRunning || menuRequestRunning) delay(50)
             loadMenus()
         },
     )
@@ -406,7 +445,7 @@ class AppState(
 
     @OptIn(ExperimentalUuidApi::class)
     suspend fun startPersonalPayment(draft: CheckoutDraft) {
-        if (!tossPaymentsEnabled || testOrdersEnabled || hasUnresolvedOrder) return
+        if (!tossPaymentsEnabled || testOrdersEnabled || hasUnresolvedOrder || restoringCheckoutCoupon) return
         if (expireCheckoutCoupon(requireReview = true) || couponPriceReviewRequired) {
             personalPayment.report("쿠폰 또는 주문 금액을 다시 확인해 주세요.")
             return
@@ -455,6 +494,7 @@ class AppState(
         val rows = serverCartRows.filter { it.id in ids }
         if (hasRemoteCart && (ids.size != lines.size || rows.size != lines.size)) return false
         checkoutSelection = SelectedPersonalCheckout(store.id, lines, rows)
+        retryCouponId = null
         selectedCoupon = null
         couponPriceReviewRequired = false
         testOrderReceipt = null

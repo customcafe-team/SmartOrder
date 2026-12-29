@@ -32,6 +32,11 @@ class TossWidgetActivity : AppCompatActivity() {
     private var started = false
     private var completed = false
     private var deadline = 0L
+    private var normalPayText = "결제하기"
+    private var statusCheckAvailable = false
+    private var leftHostForRequest = false
+    // Silence is not a failed payment. Offer a status check, never a second native request.
+    private val offerStatusCheck = Runnable { makeStatusCheckAvailable() }
     private val validationErrors = setOf("NEED_CARD_PAYMENT_DETAIL", "NEED_REFUND_ACCOUNT_DETAIL", "NOT_AGREED_TERMS")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,7 +73,8 @@ class TossWidgetActivity : AppCompatActivity() {
         notice = findViewById(R.id.toss_notice)
         val amountText = NumberFormat.getIntegerInstance(Locale.KOREA).format(amount) + "원"
         findViewById<TextView>(R.id.toss_amount).text = amountText
-        payButton.text = "$amountText 결제하기"
+        normalPayText = "$amountText 결제하기"
+        payButton.text = normalPayText
         payButton.background = GradientDrawable().apply {
             cornerRadius = 10 * resources.displayMetrics.density
             setColor(ColorStateList(
@@ -95,11 +101,20 @@ class TossWidgetActivity : AppCompatActivity() {
                 paymentWidgetStatusListener = listener(methods = false),
             )
             payButton.setOnClickListener {
-                if (started || !methodsReady || !agreementReady || completed) return@setOnClickListener
+                if (completed) return@setOnClickListener
+                if (started) {
+                    if (statusCheckAvailable) finishWith("unknown")
+                    return@setOnClickListener
+                }
+                if (!methodsReady || !agreementReady) return@setOnClickListener
                 if (System.currentTimeMillis() >= deadline) { finishWith("cancelled"); return@setOnClickListener }
                 started = true
-                payButton.isEnabled = false
+                statusCheckAvailable = false
+                leftHostForRequest = false
+                updateButton()
                 showNotice("결제창 연결 중…")
+                payButton.removeCallbacks(offerStatusCheck)
+                payButton.postDelayed(offerStatusCheck, 8_000L)
                 try {
                     widget.requestPayment(
                         paymentInfo = PaymentMethod.PaymentInfo(orderId = orderId, orderName = orderName),
@@ -115,8 +130,9 @@ class TossWidgetActivity : AppCompatActivity() {
                                 }
                             }
                             override fun onPaymentFailed(fail: TossPaymentResult.Fail) = runOnUiThread {
+                                if (completed) return@runOnUiThread
                                 if (fail.errorCode.orEmpty() in validationErrors) {
-                                    started = false
+                                    resetRequestState()
                                     showNotice("결제수단과 필수 이용약관을 확인해 주세요.")
                                     updateButton()
                                 } else if (fail.errorCode.orEmpty() in setOf("INVALID_PAYMENT_RESULT", "INVALID_AMOUNT")) {
@@ -147,12 +163,15 @@ class TossWidgetActivity : AppCompatActivity() {
             updateButton()
         }
         override fun onFail(fail: TossPaymentResult.Fail) = runOnUiThread {
+            if (completed) return@runOnUiThread
             if (fail.errorCode.orEmpty() in validationErrors) {
-                started = false
+                resetRequestState()
                 showNotice("결제수단과 필수 이용약관을 확인해 주세요.")
                 updateButton()
             } else {
-                showNotice("결제수단을 불러오지 못했어요. 뒤로 가서 다시 시도해 주세요.")
+                // A render failure before requesting payment can safely release the reservation.
+                // Once a request was dispatched, the result must instead be checked.
+                finishWith(if (started) "unknown" else "failed")
             }
         }
     }
@@ -162,8 +181,40 @@ class TossWidgetActivity : AppCompatActivity() {
         notice.visibility = if (message.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
+    private fun resetRequestState() {
+        started = false
+        statusCheckAvailable = false
+        leftHostForRequest = false
+        if (::payButton.isInitialized) payButton.removeCallbacks(offerStatusCheck)
+    }
+
+    private fun makeStatusCheckAvailable() {
+        if (!started || completed || !::payButton.isInitialized) return
+        statusCheckAvailable = true
+        showNotice("결제창에서 돌아왔거나 열리지 않았다면 상태를 확인해 주세요.")
+        updateButton()
+    }
+
     private fun updateButton() {
-        if (::payButton.isInitialized) payButton.isEnabled = methodsReady && agreementReady && !started && !completed
+        if (::payButton.isInitialized) {
+            payButton.text = if (started && statusCheckAvailable) "결제 상태 확인" else normalPayText
+            payButton.isEnabled = !completed && (if (started) statusCheckAvailable else methodsReady && agreementReady)
+        }
+    }
+
+    override fun onPause() {
+        if (started && !completed) leftHostForRequest = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (leftHostForRequest && started && !completed) makeStatusCheckAvailable()
+    }
+
+    override fun onDestroy() {
+        if (::payButton.isInitialized) payButton.removeCallbacks(offerStatusCheck)
+        super.onDestroy()
     }
 
     private fun closeFromUser() = finishWith(if (started) "unknown" else "cancelled")
@@ -176,6 +227,7 @@ class TossWidgetActivity : AppCompatActivity() {
     private fun finishWith(status: String, orderId: String? = null, paymentKey: String? = null, amount: Int = 0) {
         if (completed) return
         completed = true
+        if (::payButton.isInitialized) payButton.removeCallbacks(offerStatusCheck)
         setResult(RESULT_OK, Intent().apply {
             putExtra("result", status)
             if (status == "authorized") {

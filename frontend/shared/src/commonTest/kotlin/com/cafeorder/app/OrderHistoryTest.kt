@@ -36,6 +36,25 @@ class OrderHistoryTest {
         assertEquals("결제 상태 확인 필요", personal.copy(paymentStatus = "UNKNOWN").paymentStatusLabel)
     }
 
+    @Test fun reservationHistoryUsesConfirmedServerStatus() {
+        val pending = personal.copy(status = "PENDING_PAYMENT", paymentStatus = "PENDING")
+        val expired = pending.copy(status = "EXPIRED")
+        val cancelled = pending.copy(status = "CANCELLED")
+        assertEquals("결제 대기", pending.statusLabel)
+        assertEquals("결제 대기", pending.paymentStatusLabel)
+        assertEquals("결제 시간 만료", expired.statusLabel)
+        assertEquals("결제 시간 만료", expired.paymentStatusLabel)
+        assertEquals("주문 취소", cancelled.statusLabel)
+        assertEquals("결제 취소", cancelled.paymentStatusLabel)
+        listOf(pending, expired, cancelled).forEach { assertNull(it.progressStage) }
+        assertEquals("결제 확인 필요", expired.copy(paymentStatus = "PAID").statusLabel)
+        assertEquals("결제 완료", expired.copy(paymentStatus = "PAID").paymentStatusLabel)
+        assertEquals("결제 확인 필요", pending.copy(paymentStatus = "PAID").statusLabel)
+        assertEquals("결제 실패", expired.copy(paymentStatus = "FAILED").paymentStatusLabel)
+        assertEquals("환불 완료", cancelled.copy(paymentStatus = "REFUNDED").paymentStatusLabel)
+        assertEquals("결제 대기", group.copy(status = "CANCELLED", paymentStatus = "PENDING").paymentStatusLabel)
+    }
+
     @Test fun historyUsesRecordedOptionsOnly() {
         assertEquals("ICE · Large · 샷 추가", historyOptionsLabel(Json.parseToJsonElement(
             """{"size":"LARGE","extraShot":true,"temperature":"ICE","vanillaSyrup":false}"""

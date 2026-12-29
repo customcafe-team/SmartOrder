@@ -16,6 +16,8 @@ import com.cafeorder.app.model.OrderHistory
 import com.cafeorder.app.model.TrackedOrder
 import com.cafeorder.app.model.TrackedOrders
 import com.cafeorder.app.model.isTrackedPersonalOrder
+import com.cafeorder.app.model.personalOrderHistoryPaymentStatuses
+import com.cafeorder.app.model.isVisiblePersonalHistoryOrder
 import com.cafeorder.app.model.trackingOrderStatuses
 import com.cafeorder.app.model.isWithinTrackingHour
 import com.cafeorder.app.model.isWithinReadyWindow
@@ -219,13 +221,15 @@ class OrderHistoryRepository internal constructor(
                 filter {
                     eq("user_id", userId)
                     eq("order_type", "PERSONAL")
+                    // Filter before pagination and order-item lookup. Reservations stay in the DB for recovery.
+                    isIn("payment_status", personalOrderHistoryPaymentStatuses)
                 }
                 order("created_at", Order.DESCENDING)
                 order("id", Order.DESCENDING)
                 range(page)
             }.decodeList<HistoryOrderRow>()
         }
-        check(rows.all { it.userId == userId && it.orderType == "PERSONAL" })
+        check(rows.all { it.userId == userId && isVisiblePersonalHistoryOrder(it.orderType, it.paymentStatus) })
         if (rows.isEmpty()) return emptyList()
 
         // Fetch only lines belonging to this account's verified personal orders.

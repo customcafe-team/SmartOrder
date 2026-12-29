@@ -76,12 +76,20 @@
                 android:id="@+id/toss_payment_methods"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
-            <com.tosspayments.paymentsdk.view.Agreement
-                android:id="@+id/toss_agreement"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- Keep the SDK-rendered agreement adjacent to the fixed checkout button. -->
+    <com.cafeorder.app.TossAgreementScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@android:color/white"
+        android:fillViewport="false">
+        <com.tosspayments.paymentsdk.view.Agreement
+            android:id="@+id/toss_agreement"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </com.cafeorder.app.TossAgreementScrollView>
 
     <View
         android:layout_width="match_parent"
@@ -93,14 +101,14 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp">
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
         <TextView
             android:id="@+id/toss_notice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:paddingBottom="5dp"
+            android:paddingBottom="2dp"
             android:text="결제수단 불러오는 중…"
             android:textColor="@color/siso_payment_muted"
             android:textSize="12sp" />

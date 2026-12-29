@@ -92,6 +92,90 @@ class PersonalPaymentCoordinatorTest {
         assertNull(flow.receipt)
     }
 
+    @Test fun verifiedWidgetFailureUnlocksRetryOnlyAfterReservationIsReleased() = immediate {
+        val remote = FakePayment()
+        val flow = newFlow(remote)
+        flow.begin(attempt)
+        val request = assertNotNull(flow.claimWidget())
+        assertFalse(flow.canRetry)
+        flow.widgetClosed(request.orderId, failed = true)
+        assertEquals(1, remote.cancelCalls)
+        assertEquals(0, remote.confirmCalls)
+        assertEquals(PersonalPaymentRetryOutcome.FAILED, flow.retryOutcome)
+        assertTrue(flow.canRetry)
+        assertNull(flow.pending)
+        flow.begin(attempt.copy(idempotencyKey = "pay-new-reviewed-attempt"))
+        assertEquals(2, remote.prepareCalls)
+        assertFalse(flow.canRetry)
+        assertNull(flow.retryOutcome)
+        assertNull(flow.retryCheckout)
+    }
+
+    @Test fun unknownWidgetResultNeverRetriesUntilServerConfirmsCancellation() = immediate {
+        val remote = FakePayment().apply { preventCancellation = true }
+        val flow = newFlow(remote)
+        flow.begin(attempt)
+        val request = assertNotNull(flow.claimWidget())
+        flow.widgetUnknown(request.orderId)
+        assertFalse(flow.canRetry)
+        assertFalse(flow.pendingStatusVerified)
+        assertNull(flow.claimWidget())
+        flow.recover()
+        assertFalse(flow.canRetry)
+        assertTrue(flow.pendingStatusVerified)
+        flow.cancel()
+        assertTrue(flow.unresolved)
+        assertFalse(flow.canRetry)
+        assertFalse(flow.pendingStatusVerified)
+        assertNull(flow.retryCheckout)
+        assertEquals(1, remote.prepareCalls)
+        assertEquals(0, remote.confirmCalls)
+        remote.preventCancellation = false
+        flow.recover()
+        assertEquals(2, remote.cancelCalls)
+        assertFalse(flow.unresolved)
+        assertTrue(flow.canRetry)
+        assertEquals(PersonalPaymentRetryOutcome.CANCELLED, flow.retryOutcome)
+    }
+
+    @Test fun recoveryFindsPaidOrderInsteadOfAllowingRetry() = immediate {
+        val remote = FakePayment()
+        val flow = newFlow(remote)
+        flow.begin(attempt)
+        val request = assertNotNull(flow.claimWidget())
+        flow.widgetUnknown(request.orderId)
+        remote.markPaid()
+        flow.recover()
+        assertEquals(request.orderId, flow.receipt?.orderId)
+        assertFalse(flow.canRetry)
+        assertNull(flow.retryOutcome)
+        assertNull(flow.retryCheckout)
+        assertEquals(0, remote.cancelCalls)
+        assertEquals(1, remote.prepareCalls)
+    }
+
+    @Test fun restartedPaymentRestoresCheckoutOnlyAfterVerifiedRelease() = immediate {
+        val storage = MemoryStore()
+        val remote = FakePayment()
+        val first = newFlow(remote, storage)
+        val original = attempt.copy(requestNote = "얼음 적게", pickupMode = "STORE")
+        first.begin(original)
+        assertNotNull(first.claimWidget())
+        val restarted = newFlow(remote, storage)
+        restarted.recover()
+        assertTrue(restarted.pendingStatusVerified)
+        assertNull(restarted.retryCheckout)
+        restarted.cancel()
+        assertTrue(restarted.canRetry)
+        val checkout = assertNotNull(restarted.retryCheckout)
+        assertEquals(original.storeId, checkout.storeId)
+        assertEquals(original.cartRows, checkout.cartRows)
+        assertEquals(CheckoutDraft(OrderServiceType.DINE_IN, "얼음 적게"), checkout.draft)
+        assertEquals(1, remote.prepareCalls)
+        assertEquals(0, remote.confirmCalls)
+        assertNull(LocalCafeRepository.forAccount(storage, customer).loadPendingPersonalPayment())
+    }
+
     @Test fun amountMismatchMustReleaseWithoutOpeningPaymentWidget() = immediate {
         val remote = FakePayment().apply { priceAdjustment = 100 }
         val flow = newFlow(remote)
@@ -144,6 +228,7 @@ class PersonalPaymentCoordinatorTest {
         var loseConfirmResponse = false
         var failConfirmBeforeCommit = false
         var losePrepareResponse = false
+        var preventCancellation = false
         var lastAuthorization: TossPaymentAuthorization? = null
         private var status: PersonalPaymentOrderStatus? = null
         private var prepared: PreparedPersonalOrder? = null
@@ -157,8 +242,10 @@ class PersonalPaymentCoordinatorTest {
             if (losePrepareResponse) error("Lost response")
             return result
         }
+        fun markPaid() { status = checkNotNull(status).copy(status = "RECEIVED", paymentStatus = "PAID") }
         override suspend fun cancelPendingOrder(orderId: String): JsonElement {
             cancelCalls++
+            if (preventCancellation) error("Reservation release not confirmed")
             status = checkNotNull(status).copy(status = "CANCELLED", paymentStatus = "CANCELLED")
             return JsonNull
         }

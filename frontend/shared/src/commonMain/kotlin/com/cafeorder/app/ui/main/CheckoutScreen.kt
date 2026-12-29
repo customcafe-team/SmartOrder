@@ -28,6 +28,7 @@ import com.cafeorder.app.repository.UserCouponRow
 import androidx.compose.runtime.LaunchedEffect
 import com.cafeorder.app.model.CheckoutDraft
 import com.cafeorder.app.model.TossPaymentPresenter
+import com.cafeorder.app.model.PersonalPaymentRetryOutcome
 import com.cafeorder.app.model.couponSeoulTime
 import com.cafeorder.app.model.checkoutCouponChoices
 import com.cafeorder.app.model.MAX_ORDER_REQUEST_LENGTH
@@ -59,18 +60,26 @@ fun CheckoutScreen(
     val seoulTime = couponSeoulTime(now)
     LaunchedEffect(state, now) { state.expireCheckoutCoupon(now) }
     val coupons = rememberCheckoutCouponSnapshot(state, onLoadCoupons, seoulTime)
+    // A released coupon reservation may become available again when returning to Checkout.
+    LaunchedEffect(state, payment.canRetry, state.restoringCheckoutCoupon) {
+        if (payment.canRetry || state.restoringCheckoutCoupon) coupons.retry()
+    }
     val availableCount = checkoutCouponChoices(coupons.coupons, state.checkoutTotal, seoulTime).count { it.eligible }
-    val ready = !paymentBusy && state.canOrderCheckout && branch != null && draft.serviceType != null &&
+    val ready = !paymentBusy && !state.restoringCheckoutCoupon && state.canOrderCheckout && branch != null && draft.serviceType != null &&
         (state.selectedCoupon == null || (!coupons.loading && state.canApplyCheckoutCoupon(checkNotNull(state.selectedCoupon), now)))
 
     // Stay on the reviewed checkout while the reservation and native widget are active.
-    // Only a receipt or an unresolved server result needs the separate payment screen.
+    // A receipt, unresolved result, or verified failure needs the separate payment screen.
     fun finishPaymentFlow() {
-        if (payment.receipt != null || payment.unresolved) {
+        if (payment.receipt != null || payment.unresolved ||
+            (payment.canRetry && payment.retryOutcome == PersonalPaymentRetryOutcome.FAILED)) {
             onPayment()
         } else {
+            // A normal widget close returns to this same screen. Revalidate the old
+            // selection and refresh any released coupon just as recovery does.
+            if (payment.canRetry) state.restorePaymentCheckout()?.let(onDraftChange)
             payment.message?.let(state::showFeedback)
-            coupons.retry()
+            if (!payment.canRetry) coupons.retry()
         }
         submitting = false
     }
@@ -205,7 +214,7 @@ fun CheckoutScreen(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                 ) {
-                    Text(if (paymentBusy) "결제 확인 중…" else "결제하기",
+                    Text(if (paymentBusy) "결제 확인 중…" else "${state.payableCheckoutTotal.toWon()} 결제하기",
                         style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -268,10 +277,13 @@ fun PaymentScreen(
     onOpenCart: () -> Unit,
     onDone: () -> Unit,
     paymentPresenter: TossPaymentPresenter? = null,
+    canReviewCheckout: Boolean = false,
+    onRetryCheckout: () -> Unit = onOpenCart,
 ) {
     // A pending test order must still use the test-order recovery path.
     if (state.personalPayment.unresolved || (state.tossPaymentsEnabled && !state.hasUnresolvedTestOrder)) {
-        TossCheckoutScreen(state, paymentPresenter, onBack, onOpenHistory, onOpenReceipt, onOpenCart, onDone)
+        TossCheckoutScreen(state, paymentPresenter, onBack, onOpenHistory, onOpenReceipt, onDone,
+            canReviewCheckout = canReviewCheckout, onRetryCheckout = onRetryCheckout)
         return
     }
     val scope = rememberCoroutineScope()
