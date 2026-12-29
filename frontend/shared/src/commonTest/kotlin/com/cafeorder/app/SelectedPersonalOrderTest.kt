@@ -27,6 +27,20 @@ class SelectedPersonalOrderTest {
     private val other = ServerCartItem("ci-two", owner, soldOut.id, defaultMenuOptions(soldOut).toCartJson(), 1, 3500, "2026-12-28T00:01:00Z")
     private val draft = CheckoutDraft(OrderServiceType.TAKEOUT, " 요청 ")
 
+    @Test fun retryUsesOnlyOriginalRowsAndRejectsChangedOrMissingRows() {
+        val retry = PersonalPaymentRetryCheckout(store.id, listOf(row), draft, "coupon-one")
+        val current = listOf(row, other)
+        val projected = resolvePersonalServerCart(current, listOf(source, target, soldOut), store.id)
+        val restored = assertNotNull(retry.selection(projected, current, store.id))
+        assertEquals(listOf(row.id), restored.lines.map { it.serverId })
+        assertEquals(5000, restored.amount)
+        assertEquals("coupon-one", retry.userCouponId)
+        assertNull(retry.selection(projected, listOf(row.copy(quantity = 2), other), store.id))
+        assertNull(retry.selection(projected, listOf(other), store.id))
+        assertNull(retry.selection(projected, current, "wrong-store"))
+        assertNull(retry.selection(projected.filter { it.serverId != row.id }, current, store.id))
+    }
+
     @Test fun parametersUseOnlySelectedRawServerFields() {
         val payload = selectedPersonalOrderParameters(owner, store.id, "PICKUP", " 요청 ", "test-one", listOf(row))
         assertEquals(setOf("p_user_id", "p_store_id", "p_pickup_mode", "p_request_note", "p_idempotency_key",

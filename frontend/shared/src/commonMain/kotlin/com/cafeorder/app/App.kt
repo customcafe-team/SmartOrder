@@ -98,19 +98,6 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
             delay(1500L)
             showSplash = false
         }
-        if (showSplash) {
-            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(Res.drawable.siso_splash_logo),
-                        contentDescription = "siso coffee",
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.74f),
-                        contentScale = ContentScale.Fit,
-                    )
-                }
-            }
-            return@AppTheme
-        }
         val storage = rememberCafeLocalStore()
         val auth = remember { CafeAuthRepository.instance }
         val sessionStatus = auth?.sessionStatus?.collectAsState()?.value
@@ -364,6 +351,31 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                 finally { accountSigningOut = false }
             }
         }
+        // Start session/profile initialization while the existing branded splash is shown,
+        // rather than displaying a separate permission-check screen on normal startup.
+        val waitingForAccount = sessionStatus == SessionStatus.Initializing || (userId != null && profileLoading)
+        var slowAccountCheck by remember(waitingForAccount) { mutableStateOf(false) }
+        LaunchedEffect(waitingForAccount) {
+            if (waitingForAccount) {
+                delay(6_000L)
+                slowAccountCheck = true
+            }
+        }
+        if (showSplash || (waitingForAccount && !slowAccountCheck)) {
+            Surface(Modifier.fillMaxSize(), color = SplashPaper) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(Res.drawable.siso_splash_logo),
+                        contentDescription = "siso coffee",
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.74f),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+            return@AppTheme
+        }
+        // For a slow/failed profile check keep the original account gate and its
+        // sign-out/retry actions. Never expose customer or staff features without verification.
         // Keep staff screens separate from customer navigation and local cart/group state.
         if (userId != null && !customerReady) {
             Surface(Modifier.fillMaxSize()) {
@@ -595,6 +607,26 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                         Route.Payment -> if (userId != null && customerReady) {
                             PaymentScreen(state, checkoutDraft, onBack = ::pop,
                                 paymentPresenter = paymentPresenter,
+                                canReviewCheckout = if (state.personalPayment.canRetry) state.canRestorePaymentCheckout
+                                    else backStack.getOrNull(backStack.lastIndex - 1) == Route.Checkout &&
+                                        state.canOrderCheckout && checkoutDraft.serviceType != null,
+                                onRetryCheckout = {
+                                    if (!state.hasUnresolvedOrder) {
+                                        val parentIsCheckout = backStack.getOrNull(backStack.lastIndex - 1) == Route.Checkout
+                                        if (state.personalPayment.canRetry) {
+                                            val restoredDraft = state.restorePaymentCheckout()
+                                            if (restoredDraft != null) {
+                                                checkoutDraft = restoredDraft
+                                                if (parentIsCheckout) pop()
+                                                else { reset(Route.Main); push(Route.Cart); push(Route.Checkout) }
+                                            } else {
+                                                state.showFeedback("주문 정보를 다시 확인해 주세요.")
+                                                reset(Route.Main); push(Route.Cart)
+                                            }
+                                        } else if (parentIsCheckout && state.canOrderCheckout && checkoutDraft.serviceType != null) pop()
+                                        else { reset(Route.Main); push(Route.Cart) }
+                                    }
+                                },
                                 onOpenHistory = { state.currentTab = MainTab.MY; reset(Route.Main); push(Route.OrderHistory) },
                                 onOpenReceipt = { orderId ->
                                     state.currentTab = MainTab.MY

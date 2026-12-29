@@ -136,7 +136,7 @@ private fun HistoryOrderCard(order: HistoryOrder, onOpen: () -> Unit) {
                     color = Walnut, style = MaterialTheme.typography.labelSmall)
                 if (order.clockLabel.isNotEmpty()) Text(order.clockLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.weight(1f))
-                Text(order.statusLabel, color = Walnut, style = MaterialTheme.typography.labelMedium)
+                Text(order.statusLabel, color = order.statusColor(), style = MaterialTheme.typography.labelMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(order.storeName, Modifier.weight(1f), color = Espresso, style = MaterialTheme.typography.titleMedium,
@@ -359,6 +359,13 @@ private fun PersonalReorderDialog(
     )
 }
 
+/** Use the same semantic colors in history cards and the order detail header. */
+private fun HistoryOrder.statusColor() = when (status) {
+    "PENDING_PAYMENT" -> if (paymentStatus == "PENDING") Muted else Danger
+    "EXPIRED", "CANCELLED" -> Danger
+    else -> Walnut
+}
+
 /** Compact status stepper; no per-stage timestamps are implied. */
 @Composable
 private fun OrderProgressTimeline(order: HistoryOrder) {
@@ -367,13 +374,14 @@ private fun OrderProgressTimeline(order: HistoryOrder) {
         Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = Espresso)
+        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = order.statusColor())
         if (stage != null) {
             OrderProgressSteps(stage, foreground = Walnut, background = Cream,
                 pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
         } else {
             // Cancellation/refund or an unverified payment is not a normal progress sequence.
-            if (order.status != "CANCELLED" && order.status != "REFUNDED") {
+            if (order.status != "CANCELLED" && order.status != "REFUNDED" &&
+                order.statusLabel != order.paymentStatusLabel) {
                 Text(order.paymentStatusLabel, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }

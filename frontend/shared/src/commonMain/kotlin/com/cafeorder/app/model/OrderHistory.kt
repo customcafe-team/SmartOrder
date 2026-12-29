@@ -64,7 +64,12 @@ data class HistoryOrder(
         else -> if (orderType == "PERSONAL") "결제수단 미기록" else "결제 방식 확인 필요"
     }
     val paymentStatusLabel: String get() = when (paymentStatus) {
-        "PENDING" -> "결제 대기"
+        "PENDING" -> when {
+            // These terminal reservation states are confirmed by the server, not the device clock.
+            !isGroupOrder && status == "EXPIRED" -> "결제 시간 만료"
+            !isGroupOrder && status == "CANCELLED" -> "결제 취소"
+            else -> "결제 대기"
+        }
         "PAID" -> if (isTestOrder) "테스트 결제 기록" else "결제 완료"
         "FAILED" -> "결제 실패"
         "CANCELLED" -> "결제 취소"
@@ -72,6 +77,8 @@ data class HistoryOrder(
         else -> "결제 상태 확인 필요"
     }
     val statusLabel: String get() = when (status) {
+        "PENDING_PAYMENT" -> if (paymentStatus == "PENDING") "결제 대기" else "결제 확인 필요"
+        "EXPIRED" -> if (paymentStatus == "PAID") "결제 확인 필요" else "결제 시간 만료"
         "CONFIRMED" -> if (paymentStatus == "PAID") "준비 중" else "주문 확정"
         "RECEIVED", "PREPARING" -> if (paymentStatus == "PAID") "준비 중" else "결제 확인 필요"
         "READY" -> "준비 완료"

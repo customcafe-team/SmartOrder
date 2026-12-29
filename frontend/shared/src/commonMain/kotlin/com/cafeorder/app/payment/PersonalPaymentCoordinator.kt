@@ -34,11 +34,19 @@ class PersonalPaymentCoordinator(
         private set
     var receipt by mutableStateOf<PersonalPaymentReceipt?>(null)
         private set
+    var retryOutcome by mutableStateOf<PersonalPaymentRetryOutcome?>(null)
+        private set
+    internal var retryCheckout by mutableStateOf<PersonalPaymentRetryCheckout?>(null)
+        private set
+    // UI may say the payment is incomplete only after a matching PENDING row was read.
+    var pendingStatusVerified by mutableStateOf(false)
+        private set
     var message by mutableStateOf<String?>(if (restored.isFailure)
-        "이전 결제 기록을 확인할 수 없어요. 새 주문 전에 주문 내역을 확인해 주세요." else null)
+        "결제 기록을 확인할 수 없어요. 새 주문 전에 주문 내역을 확인해 주세요." else null)
         private set
 
     val unresolved: Boolean get() = pending != null || restored.isFailure || busy || widgetOpen
+    val canRetry: Boolean get() = enabled && !unresolved && receipt == null && retryOutcome != null
     val canOpenWidget: Boolean get() = enabled && !busy && !widgetOpen &&
         pending?.let { it.phase == PersonalPaymentPhase.RESERVED && it.prepared?.expiresAt?.let { end -> now() < end } == true } == true
     val canCancel: Boolean get() = enabled && !busy && !widgetOpen &&
@@ -48,6 +56,8 @@ class PersonalPaymentCoordinator(
     fun resetForCheckout() {
         check(!unresolved)
         receipt = null
+        retryOutcome = null
+        retryCheckout = null
         message = null
     }
 
@@ -56,12 +66,22 @@ class PersonalPaymentCoordinator(
     private fun save(attempt: PendingPersonalPayment?) {
         store.savePendingPersonalPayment(attempt)
         pending = attempt
+        pendingStatusVerified = false
     }
 
-    private suspend fun finish(result: PersonalPaymentReceipt?, notice: String?) {
+    private suspend fun finish(
+        result: PersonalPaymentReceipt?, notice: String?, outcome: PersonalPaymentRetryOutcome? = null,
+    ) {
+        // Keep only a checkout draft for a verified terminal, unpaid attempt. A restart
+        // may have lost the old screen, but its persisted attempt still has the selected rows.
+        val retry = if (result == null && outcome != null)
+            pending?.let { PersonalPaymentRetryCheckout.from(it) } else null
         // A failed local clear must retain the persisted attempt, not unlock a second order.
         save(null)
         receipt = result
+        // A positive receipt always wins, even if recovery started as a cancellation.
+        retryCheckout = retry
+        retryOutcome = if (result == null) outcome else null
         message = notice
         onSettled(result != null)
     }
@@ -70,10 +90,11 @@ class PersonalPaymentCoordinator(
         val api = transport ?: return
         if (busy || widgetOpen || restored.isFailure) return
         if (!enabled) {
-            message = "테스트 결제 설정을 확인한 뒤 이전 결제를 다시 확인해 주세요."
+            message = "테스트 결제 설정을 확인한 뒤 결제 상태를 다시 확인해 주세요."
             return
         }
         busy = true
+        pendingStatusVerified = false
         try {
             block(api)
         } catch (e: CancellationException) {
@@ -89,6 +110,8 @@ class PersonalPaymentCoordinator(
 
     suspend fun begin(attempt: PendingPersonalPayment) = operation { api ->
         if (pending != null || receipt != null) return@operation
+        retryOutcome = null
+        retryCheckout = null
         message = null
         attempt.validate()
         save(attempt)
@@ -112,7 +135,8 @@ class PersonalPaymentCoordinator(
             (prepared.totalAmount > 0 && !Regex("[A-Za-z0-9_=-]{10,64}").matches(prepared.orderId))) {
             val cancelling = attempt.copy(prepared = prepared, phase = PersonalPaymentPhase.CANCELLING)
             save(cancelling)
-            cancelKnown(api, cancelling, "주문 금액 또는 결제 정보가 변경되었어요. 다시 확인해 주세요.")
+            cancelKnown(api, cancelling, "주문 금액 또는 결제 정보가 변경되었어요. 다시 확인해 주세요.",
+                PersonalPaymentRetryOutcome.REVIEW_REQUIRED)
         } else if (prepared.totalAmount == 0) {
             val authorized = attempt.copy(prepared = prepared, phase = PersonalPaymentPhase.AUTHORIZED)
             save(authorized)
@@ -164,14 +188,17 @@ class PersonalPaymentCoordinator(
         operation { api ->
             val cancelling = attempt.copy(phase = PersonalPaymentPhase.CANCELLING)
             save(cancelling)
-            cancelKnown(api, cancelling, if (failed) "결제에 실패했어요. 다시 주문해 주세요." else "결제가 취소되었어요.")
+            cancelKnown(api, cancelling,
+                if (failed) "다른 결제수단을 선택하거나 다시 시도해 주세요." else "결제가 취소되었어요.",
+                if (failed) PersonalPaymentRetryOutcome.FAILED else PersonalPaymentRetryOutcome.CANCELLED)
         }
     }
 
     fun widgetUnknown(requestOrderId: String) {
         if (!widgetOpen || pending?.orderId != requestOrderId) return
         widgetOpen = false
-        message = "결제창의 결과를 확인하지 못했어요. 이전 주문 상태를 먼저 확인해 주세요."
+        pendingStatusVerified = false
+        message = "결제창의 결과를 확인하지 못했어요. 결제 상태를 확인해 주세요."
     }
 
     /** A recovery check never sends a second prepare request. */
@@ -181,34 +208,43 @@ class PersonalPaymentCoordinator(
         if (attempt.phase == PersonalPaymentPhase.PREPARING) {
             val found = orders?.findPersonalOrder(attempt.storeId, attempt.idempotencyKey)
             if (found == null) {
-                message = "예약 결과를 아직 확인하지 못했어요. 잠시 후 다시 확인해 주세요."
+                message = "결제 상태를 아직 확인하지 못했어요. 잠시 후 다시 확인해 주세요."
                 return@operation
             }
             // We do not have the authoritative expiry from prepare. Never open a widget from a recovered partial row.
             val recovered = attempt.copy(phase = PersonalPaymentPhase.CANCELLING,
                 locatedOrderId = found.orderId, locatedAmount = found.totalAmount)
             save(recovered)
-            cancelKnown(api, recovered, "이전 결제 예약을 해제했어요. 다시 주문해 주세요.")
+            cancelKnown(api, recovered, "결제가 취소되었어요. 다시 시도해 주세요.",
+                PersonalPaymentRetryOutcome.CANCELLED)
             return@operation
         }
         val status = readStatus(api, attempt) ?: return@operation
         when (status.resolve(checkNotNull(attempt.orderId), checkNotNull(attempt.reservedAmount))) {
             PersonalPaymentResolution.PAID -> completeFromStatus(attempt, status)
-            PersonalPaymentResolution.TERMINAL -> finish(null, "결제 시간이 만료되었거나 취소되었어요.")
+            PersonalPaymentResolution.TERMINAL -> finishTerminal(status, PersonalPaymentRetryOutcome.CANCELLED,
+                "결제가 취소되었어요.")
             PersonalPaymentResolution.PENDING -> when (attempt.phase) {
                 PersonalPaymentPhase.AUTHORIZED -> confirmKnown(api, attempt)
-                PersonalPaymentPhase.CANCELLING -> cancelKnown(api, attempt, "결제가 취소되었어요.")
+                PersonalPaymentPhase.CANCELLING -> cancelKnown(api, attempt, "결제가 취소되었어요.",
+                    PersonalPaymentRetryOutcome.CANCELLED)
                 PersonalPaymentPhase.RESERVED -> {
                     if (checkNotNull(attempt.prepared).expiresAt <= now()) {
                         val cancelling = attempt.copy(phase = PersonalPaymentPhase.CANCELLING)
                         save(cancelling)
-                        cancelKnown(api, cancelling, "결제 시간이 만료되었어요.")
-                    } else message = "이전 결제 예약을 찾았어요. 계속 진행하거나 취소할 수 있어요."
+                        cancelKnown(api, cancelling, "결제 시간이 만료되었어요.", PersonalPaymentRetryOutcome.EXPIRED)
+                    } else {
+                        pendingStatusVerified = true
+                        message = "결제를 계속 진행하거나 취소해 주세요."
+                    }
                 }
-                PersonalPaymentPhase.WIDGET_OPEN -> message = "이전 결제창이 종료되었어요. 주문 상태를 확인했으며 예약을 취소할 수 있어요."
+                PersonalPaymentPhase.WIDGET_OPEN -> {
+                    pendingStatusVerified = true
+                    message = "취소 후 다시 결제해 주세요."
+                }
                 PersonalPaymentPhase.PREPARING -> Unit
             }
-            PersonalPaymentResolution.UNKNOWN -> message = "결제 상태를 확정할 수 없어요. 주문 내역을 먼저 확인해 주세요."
+            PersonalPaymentResolution.UNKNOWN -> message = "결제 상태를 확정할 수 없어요. 잠시 후 다시 확인해 주세요."
         }
     }
 
@@ -219,7 +255,7 @@ class PersonalPaymentCoordinator(
             setOf(PersonalPaymentPhase.RESERVED, PersonalPaymentPhase.WIDGET_OPEN, PersonalPaymentPhase.CANCELLING)) return@operation
         val cancelling = attempt.copy(phase = PersonalPaymentPhase.CANCELLING)
         save(cancelling)
-        cancelKnown(api, cancelling, "결제가 취소되었어요.")
+        cancelKnown(api, cancelling, "결제가 취소되었어요.", PersonalPaymentRetryOutcome.CANCELLED)
     }
 
     private suspend fun readStatus(api: PersonalPaymentRepository, attempt: PendingPersonalPayment): PersonalPaymentOrderStatus? {
@@ -230,7 +266,7 @@ class PersonalPaymentCoordinator(
 
     private suspend fun completeFromStatus(attempt: PendingPersonalPayment, status: PersonalPaymentOrderStatus) {
         if (status.totalAmount != attempt.expectedAmount) {
-            message = "서버에서 다른 결제 금액이 확인되었어요. 주문 내역과 결제 상태를 확인해 주세요."
+            message = "서버 결제 금액이 주문 금액과 달라요. 추가 결제하지 말고 매장에 문의해 주세요."
             return
         }
         finish(PersonalPaymentReceipt(status.orderId, status.totalAmount, status.status), null)
@@ -245,7 +281,8 @@ class PersonalPaymentCoordinator(
             val status = readStatus(api, attempt) ?: return
             when (status.resolve(prepared)) {
                 PersonalPaymentResolution.PAID -> completeFromStatus(attempt, status)
-                PersonalPaymentResolution.TERMINAL -> finish(null, "결제가 만료되었거나 취소되었어요.")
+                PersonalPaymentResolution.TERMINAL -> finishTerminal(status, PersonalPaymentRetryOutcome.FAILED,
+                    "다른 결제수단을 선택하거나 다시 시도해 주세요.")
                 else -> message = "결제 승인을 아직 확인하지 못했어요. 같은 주문으로 다시 확인해 주세요."
             }
             return
@@ -254,15 +291,23 @@ class PersonalPaymentCoordinator(
         finish(PersonalPaymentReceipt(result.orderId, result.totalAmount, result.status), null)
     }
 
-    private suspend fun cancelKnown(api: PersonalPaymentRepository, attempt: PendingPersonalPayment, notice: String) {
+    private suspend fun finishTerminal(status: PersonalPaymentOrderStatus, outcome: PersonalPaymentRetryOutcome, notice: String) {
+        // Only call after resolve(...) returned TERMINAL for this exact reservation.
+        if (status.status == "EXPIRED") finish(null, "결제 시간이 만료되었어요.", PersonalPaymentRetryOutcome.EXPIRED)
+        else finish(null, notice, outcome)
+    }
+
+    private suspend fun cancelKnown(
+        api: PersonalPaymentRepository, attempt: PendingPersonalPayment, notice: String, outcome: PersonalPaymentRetryOutcome,
+    ) {
         val id = checkNotNull(attempt.orderId)
         val amount = checkNotNull(attempt.reservedAmount)
         val before = readStatus(api, attempt) ?: return
         when (before.resolve(id, amount)) {
             PersonalPaymentResolution.PAID -> { completeFromStatus(attempt, before); return }
-            PersonalPaymentResolution.TERMINAL -> { finish(null, notice); return }
+            PersonalPaymentResolution.TERMINAL -> { finishTerminal(before, outcome, notice); return }
             PersonalPaymentResolution.UNKNOWN -> {
-                message = "결제 상태를 확인하지 못했어요. 예약을 해제하기 전에 다시 확인해 주세요."
+                message = "결제 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요."
                 return
             }
             PersonalPaymentResolution.PENDING -> Unit
@@ -273,7 +318,7 @@ class PersonalPaymentCoordinator(
         val after = readStatus(api, attempt) ?: return
         when (after.resolve(id, amount)) {
             PersonalPaymentResolution.PAID -> completeFromStatus(attempt, after)
-            PersonalPaymentResolution.TERMINAL -> finish(null, notice)
+            PersonalPaymentResolution.TERMINAL -> finishTerminal(after, outcome, notice)
             else -> message = "결제 취소 여부를 아직 확인하지 못했어요. 다시 확인해 주세요."
         }
     }

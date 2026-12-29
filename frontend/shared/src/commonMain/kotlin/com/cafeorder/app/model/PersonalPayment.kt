@@ -92,6 +92,9 @@ data class ConfirmedPersonalPayment(
 
 enum class PersonalPaymentResolution { PAID, PENDING, TERMINAL, UNKNOWN }
 
+/** In-memory presentation state, set only after the prior reservation is verified terminal. */
+enum class PersonalPaymentRetryOutcome { FAILED, CANCELLED, EXPIRED, REVIEW_REQUIRED }
+
 /** Server-observed status from the authenticated customer's own orders row. */
 data class PersonalPaymentOrderStatus(
     val orderId: String,
@@ -161,6 +164,37 @@ data class PendingPersonalPayment(
             }
             PersonalPaymentPhase.CANCELLING -> require(orderId != null && reservedAmount != null && authorization == null)
         }
+    }
+}
+
+/** Only checkout data, never an old order ID, authorization or idempotency key. */
+internal data class PersonalPaymentRetryCheckout(
+    val storeId: String,
+    val cartRows: List<ServerCartItem>,
+    val draft: CheckoutDraft,
+    val userCouponId: String?,
+) {
+    fun selection(
+        cart: List<ConfiguredCartItem>, rows: List<ServerCartItem>, currentStoreId: String?,
+    ): SelectedPersonalCheckout? {
+        if (storeId != currentStoreId || cartRows.isEmpty() ||
+            !sameSelectedServerRows(cartRows, rows)) return null
+        val ids = cartRows.map { it.id }.toSet()
+        val lines = cart.filter { it.serverId in ids }
+        if (lines.size != ids.size || lines.map { it.serverId }.toSet() != ids ||
+            lines.any { !it.serverDataValid || it.cartStoreBlock != null }) return null
+        return SelectedPersonalCheckout(storeId, lines, cartRows)
+    }
+
+    companion object {
+        fun from(attempt: PendingPersonalPayment) = PersonalPaymentRetryCheckout(
+            attempt.storeId, attempt.cartRows.toList(),
+            CheckoutDraft(
+                OrderServiceType.entries.single { it.rpcPickupMode == attempt.pickupMode },
+                attempt.requestNote,
+            ),
+            attempt.userCouponId,
+        )
     }
 }
 
