@@ -1,6 +1,7 @@
 ﻿package com.cafeorder.app.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,18 +16,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cafeorder.app.repository.UserCouponRow
 import com.cafeorder.app.model.checkoutCouponUnavailableReason
-import com.cafeorder.app.model.couponHoursLabel
 import com.cafeorder.app.model.couponSeoulTime
 import com.cafeorder.app.model.hasBeenRedeemed
 import com.cafeorder.app.model.isIssuedToday
+import com.cafeorder.app.ui.components.CouponCardContent
 import com.cafeorder.app.ui.components.rememberCouponNow
 import com.cafeorder.app.ui.components.ScreenHeader
+import com.cafeorder.app.ui.theme.Cream
+import com.cafeorder.app.ui.theme.Hairline
+import com.cafeorder.app.ui.theme.Paper
 
 @Composable
 fun CouponsScreen(
     onBack: () -> Unit,
     onLoadCoupons: suspend () -> Result<List<UserCouponRow>>,
-    onGoOrder: () -> Unit,
 ) {
     val creamBg = Color(0xFFFAF7F2)
     val darkBrown = Color(0xFF2E2119)
@@ -95,65 +98,19 @@ fun CouponsScreen(
                         val usable = reason == null
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (usable) Color.White else Color(0xFFEEE8E0),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (usable) Paper else Cream,
+                            border = BorderStroke(1.dp, Hairline),
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = if (isUsed) "사용 완료" else if (usable) "사용 가능" else "사용 불가",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (usable) Color(0xFF3E6B48) else muted,
-                                    )
-                                    Text(
-                                        text = "발급일 ${item.issuedDate}",
-                                        fontSize = 11.sp,
-                                        color = muted,
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = info?.title ?: item.couponId,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isUsed) muted else darkBrown,
+                                CouponCardContent(
+                                    coupon = item,
+                                    discountAmount = info?.discountAmount,
+                                    available = usable,
+                                    statusText = if (isUsed) "사용 완료" else if (usable) "사용 가능" else "사용 불가",
+                                    reason = if (isUsed) null else reason,
+                                    highlightReason = !isUsed && reason != null,
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "${info?.discountAmount ?: 0}원 할인 · 최소 ${info?.minOrderAmount ?: 0}원 주문",
-                                    fontSize = 13.sp,
-                                    color = muted,
-                                )
-                                if (info != null) {
-                                    Text(
-                                        text = info.couponHoursLabel(),
-                                        fontSize = 12.sp,
-                                        color = muted,
-                                    )
-                                }
-                                if (!isUsed && reason != null) {
-                                    Text(
-                                        reason,
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                                if (usable) {
-                                    Spacer(Modifier.height(12.dp))
-                                    Button(
-                                        onClick = onGoOrder,
-                                        modifier = Modifier.fillMaxWidth().height(40.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = darkBrown),
-                                    ) {
-                                        Text("주문하러 가기", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
                             }
                         }
                     }

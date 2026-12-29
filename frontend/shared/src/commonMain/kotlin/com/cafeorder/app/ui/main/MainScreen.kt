@@ -144,10 +144,6 @@ fun MainScreen(
                                 ProfileScreen(
                                 auth, sessionStatus, accountProfile,
                                     profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
-                                    onOpenFavorites = { state.selectMainTab(MainTab.STORE) },
-                                    onOpenGroups = { state.selectMainTab(MainTab.GROUP) },
-                                    onOpenNotifications = { state.selectMainTab(MainTab.NOTIFICATIONS) },
-                                    onFindStore = onChangeBranch,
                                     onOpenMembershipGrade = onOpenMembershipGrade,
                                     onOpenCoupons = onOpenCoupons)
                                 LoadingRingOverlay(profileRefreshing, Modifier.matchParentSize())

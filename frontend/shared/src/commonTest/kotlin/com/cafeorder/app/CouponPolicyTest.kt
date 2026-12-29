@@ -56,6 +56,16 @@ class CouponPolicyTest {
         assertEquals("이미 사용한 쿠폰입니다.", coupon().copy(usedOrderId = "order-id").checkoutCouponUnavailableReason(5000, nine))
     }
 
+    @Test fun expiryLabelUsesIssuedDateAndConfiguredEndHour() {
+        assertEquals("2026.12.28 11:00까지", coupon().couponExpiryLabel())
+        assertEquals("2027.01.02 17:00까지",
+            coupon(morning.copy(validStartHour = 13, validEndHour = 17), "2027-01-02").couponExpiryLabel())
+        assertEquals("2026.12.28까지", coupon(morning.copy(validEndHour = 24)).couponExpiryLabel())
+        assertNull(coupon().copy(coupons = null).couponExpiryLabel())
+        assertNull(coupon(morning.copy(validEndHour = 25)).couponExpiryLabel())
+        assertNull(coupon(date = "invalid-date").couponExpiryLabel())
+    }
+
     @Test fun onlyCouponScheduleErrorsMapToTimeUnavailable() {
         assertTrue(isCouponTimeRejection("오전 8~11시만 사용 가능", true))
         assertTrue(isCouponTimeRejection("평일만 사용 가능", true))

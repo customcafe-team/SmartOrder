@@ -470,7 +470,6 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                         Route.Coupons -> CouponsScreen(
                             onBack = ::pop,
                             onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
-                            onGoOrder = { state.selectMainTab(MainTab.MENU); reset(Route.Main) },
                         )
                         is Route.SeasonalDetail -> SeasonalBannerDetailScreen(
                             bannerId = route.bannerId, state = state, onBack = ::pop,
