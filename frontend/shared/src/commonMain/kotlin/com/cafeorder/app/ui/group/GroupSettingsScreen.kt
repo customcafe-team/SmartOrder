@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.group
 
 import androidx.compose.foundation.background
+import com.cafeorder.app.ui.components.CafeSwitch
 import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -341,15 +342,19 @@ fun GroupSettingsScreen(
         val delegateAction = GroupManagementAction.Delegate(managedMember.userId)
         CafeAlertDialog(
             onDismissRequest = { managedMemberId = null },
-            title = { Text(managedMember.displayName()) },
+            title = { Text("${managedMember.displayName()} 관리") },
             text = {
-                Column {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Cream, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                ) {
                     val canChangePermission = !busy && controller.writeError == null &&
                         permissionAction.allowed(group, owner)
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             .toggleable(value = managedMember.canStartOrder,
-                                enabled = canChangePermission, role = Role.Checkbox, onValueChange = {
+                                enabled = canChangePermission, role = Role.Switch, onValueChange = {
                                     confirmation = Confirmation(permissionAction,
                                         if (permissionAction.allowed) "주문 시작 권한을 부여할까요?" else "주문 시작 권한을 해제할까요?",
                                         if (permissionAction.allowed)
@@ -359,12 +364,21 @@ fun GroupSettingsScreen(
                                 }),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("주문 시작 권한", modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge, color = Espresso)
-                        Checkbox(checked = managedMember.canStartOrder, onCheckedChange = null,
+                        Text("주문 시작 권한", modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                            color = if (canChangePermission) Espresso else Muted)
+                        CafeSwitch(
+                            checked = managedMember.canStartOrder,
+                            onCheckedChange = null,
                             enabled = canChangePermission,
-                            colors = CheckboxDefaults.colors(checkedColor = Walnut,
-                                checkmarkColor = Paper, uncheckedColor = Muted))
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Paper,
+                                checkedTrackColor = Walnut,
+                                uncheckedThumbColor = Muted,
+                                uncheckedTrackColor = Paper,
+                                uncheckedBorderColor = Hairline,
+                            ),
+                        )
                     }
                     HorizontalDivider(color = Hairline.copy(alpha = .65f))
                     val canDelegate = delegateAction.allowed(group, owner)

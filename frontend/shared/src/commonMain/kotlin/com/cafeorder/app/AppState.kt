@@ -363,6 +363,7 @@ class AppState(
     }
 
     private var checkoutSelection by mutableStateOf<SelectedPersonalCheckout?>(null)
+    private var carryCouponAfterCartEdit = false
     val checkoutItems: List<ConfiguredCartItem> get() = checkoutSelection?.lines.orEmpty()
     val checkoutTotal: Int get() = checkoutSelection?.amount ?: 0
     val checkoutCount: Int get() = checkoutSelection?.count ?: 0
@@ -389,6 +390,7 @@ class AppState(
         val retry = personalPayment.retryCheckout ?: return null
         val selection = retryPaymentSelection() ?: return null
         checkoutSelection = selection
+        carryCouponAfterCartEdit = false
         uncheckedCartKeys = cart.map { it.key }.toSet() - selection.keys
         selectedCoupon = null
         // Refresh coupons before reapplying; a used or expired coupon is never reused.
@@ -494,7 +496,10 @@ class AppState(
         val rows = serverCartRows.filter { it.id in ids }
         if (hasRemoteCart && (ids.size != lines.size || rows.size != lines.size)) return false
         checkoutSelection = SelectedPersonalCheckout(store.id, lines, rows)
-        retryCouponId = null
+        // After an option edit, revalidate the previously selected coupon against the new subtotal
+        // and refresh its ownership/expiry from the server before allowing payment.
+        retryCouponId = selectedCoupon?.takeIf { carryCouponAfterCartEdit && canApplyCheckoutCoupon(it) }?.id
+        carryCouponAfterCartEdit = false
         selectedCoupon = null
         couponPriceReviewRequired = false
         testOrderReceipt = null
@@ -747,6 +752,115 @@ class AppState(
         // Quantity changes on an existing row are already visible; announce a new add only.
         if (added && preferredServerId == null) showFeedback("장바구니에 추가되었습니다.")
         return added
+    }
+
+    /** Editing is allowed at full stock: the original row will be replaced, not added again. */
+    fun cartOptionEditEligible(item: ConfiguredCartItem): Boolean =
+        cartEditEligible && !testOrderBusy && item.serverDataValid && item.cartStoreBlock == null &&
+            (remoteOrders == null || item.serverId != null) && canOrderMenu(item.menu) &&
+            validMenuOptions(item.menu, item.options)
+
+    private fun currentCartEditLine(original: ConfiguredCartItem): ConfiguredCartItem? =
+        cart.firstOrNull { sameCartEditLine(original, it) }?.takeIf { cartOptionEditEligible(it) }
+
+    fun cartOptionEditMenu(original: ConfiguredCartItem): MenuItem? = currentCartEditLine(original)?.menu
+
+    fun cartOptionEditQuantityLimit(original: ConfiguredCartItem, options: MenuOptions): Int {
+        val current = currentCartEditLine(original) ?: return 0
+        val source = menus.firstOrNull { it.id == current.sourceMenuId } ?: return 0
+        if (!validMenuOptions(source, options)) return 0
+        return cartOptionEditLimit(current, cart, options)
+    }
+
+    suspend fun editConfiguredCartItem(
+        original: ConfiguredCartItem, options: MenuOptions, quantity: Int,
+    ): Boolean {
+        if (!canEditCart || testOrderBusy) return false
+        var finalKey: String? = null
+        var keepSelected = false
+        fun plan(): CartOptionEditPlan? {
+            val current = currentCartEditLine(original) ?: return null
+            if (quantity !in 1..cartOptionEditQuantityLimit(original, options)) return null
+            return planCartOptionEdit(current, cart, options, quantity)
+        }
+        fun recordSelection(plan: CartOptionEditPlan) {
+            finalKey = plan.result.key
+            keepSelected = plan.original.key !in uncheckedCartKeys ||
+                (plan.target != null && plan.target.key !in uncheckedCartKeys)
+        }
+        val saved = if (remoteOrders == null) {
+            val plan = plan() ?: return false
+            recordSelection(plan)
+            val index = cart.indexOfFirst { it.key == plan.original.key }
+            if (plan.target == null) cart[index] = plan.result
+            else {
+                val targetIndex = cart.indexOfFirst { it.key == plan.target.key }
+                cart[targetIndex] = plan.result
+                cart.removeAt(index)
+            }
+            saveCart()
+            true
+        } else mutateServerCart { remote ->
+            val plan = plan() ?: return@mutateServerCart false
+            val source = serverCartRows.singleOrNull { it.id == plan.original.serverId }
+                ?: return@mutateServerCart false
+            recordSelection(plan)
+            if (plan.target == null) {
+                remote.updateCartItem(source, plan.quantity, plan.unitPrice, plan.options)
+            } else {
+                val target = serverCartRows.singleOrNull { it.id == plan.target.serverId }
+                    ?: return@mutateServerCart false
+                // Merge needs two writes without a server transaction. Only remove the source
+                // after the destination update is confirmed. Reconcile ambiguous delete results.
+                val updated = remote.updateCartItem(target, plan.savedQuantity, plan.unitPrice)
+                try {
+                    remote.removeCartItem(source)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val latest = remote.loadCart()
+                    val currentSource = latest.singleOrNull { it.id == source.id }
+                    val currentTarget = latest.singleOrNull { it.id == target.id }
+                    if (currentSource == null && currentTarget == updated) {
+                        // The delete succeeded on the server but its response was lost.
+                    } else {
+                        // Compensate only if both exact rows still match our observations.
+                        if (currentSource == source && currentTarget == updated) {
+                            remote.updateCartItem(updated, target.quantity, target.unitPrice)
+                        }
+                        throw e
+                    }
+                }
+            }
+            true
+        }
+        if (saved) {
+            finalKey?.let { key ->
+                uncheckedCartKeys = if (keepSelected) uncheckedCartKeys - key else uncheckedCartKeys + key
+                pruneCartSelection()
+            }
+            val couponRemoved = refreshCheckoutAfterCartEdit()
+            showFeedback(if (couponRemoved) "옵션 변경이 완료되었습니다. 주문 금액 또는 조건이 변경되어 쿠폰이 해제되었어요."
+                else "옵션 변경이 완료되었습니다.")
+        }
+        return saved
+    }
+
+    private fun refreshCheckoutAfterCartEdit(): Boolean {
+        val previousCoupon = selectedCoupon
+        // A new review is required; never mutate or reuse an in-flight payment attempt.
+        val store = cartCheckoutBranch
+        val lines = selectedCartItems.toList()
+        val ids = lines.mapNotNull { it.serverId }.toSet()
+        val rows = serverCartRows.filter { it.id in ids }
+        checkoutSelection = if (store != null && cartOrderEligible &&
+            (!hasRemoteCart || (ids.size == lines.size && rows.size == lines.size)))
+            SelectedPersonalCheckout(store.id, lines, rows) else null
+        retryCouponId = null
+        selectedCoupon = previousCoupon?.takeIf { checkoutSelection != null && canApplyCheckoutCoupon(it) }
+        carryCouponAfterCartEdit = selectedCoupon != null
+        couponPriceReviewRequired = false
+        return previousCoupon != null && selectedCoupon == null
     }
 
     /** Reorder always reviews current catalog, current store and the complete current cart. */

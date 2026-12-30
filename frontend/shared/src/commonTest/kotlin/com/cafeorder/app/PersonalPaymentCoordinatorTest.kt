@@ -264,7 +264,7 @@ class PersonalPaymentCoordinatorTest {
             status?.let { CreatedOrderResult(it.orderId, it.totalAmount, it.status, true) }
         override suspend fun loadCart(): List<ServerCartItem> = error("Payment coordinator must not alter the cart")
         override suspend fun insertCartItem(menuId: String, options: MenuOptions, quantity: Int, unitPrice: Int): ServerCartItem = error("Unexpected insert")
-        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem = error("Unexpected update")
+        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int, options: MenuOptions?): ServerCartItem = error("Unexpected update")
         override suspend fun removeCartItem(previous: ServerCartItem) = error("Unexpected remove")
         override suspend fun createPersonalOrder(storeId: String, pickupMode: String, requestNote: String?, idempotencyKey: String): CreatedOrderResult = error("Test order not expected")
         override suspend fun createSelectedPersonalOrder(storeId: String, pickupMode: String, requestNote: String?, idempotencyKey: String,

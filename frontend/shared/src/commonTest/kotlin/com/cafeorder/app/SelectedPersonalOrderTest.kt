@@ -352,7 +352,7 @@ class SelectedPersonalOrderTest {
         private var saved: CreatedOrderResult? = null
         override suspend fun loadCart() = rows
         override suspend fun insertCartItem(menuId: String, options: MenuOptions, quantity: Int, unitPrice: Int): ServerCartItem = error("Unexpected insert")
-        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem = error("Unexpected update")
+        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int, options: MenuOptions?): ServerCartItem = error("Unexpected update")
         override suspend fun removeCartItem(previous: ServerCartItem) {
             check(previous in rows)
             deleted += previous.id

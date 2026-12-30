@@ -73,12 +73,16 @@ class PersonalReorderTest {
         assertTrue(capped.availableLines.isEmpty())
     }
 
-    @Test fun groupOrUnpaidHistoryIsNotEligible() {
+    @Test fun onlyPaidCompletedPersonalHistoryIsEligible() {
         val previous = order(original)
         assertTrue(previous.canReorderPersonal)
         assertFalse(previous.copy(orderType = "GROUP").canReorderPersonal)
         assertFalse(previous.copy(paymentStatus = "PENDING").canReorderPersonal)
-        assertFalse(previous.copy(status = "CANCELLED").canReorderPersonal)
+        for (status in listOf("PENDING_PAYMENT", "CONFIRMED", "RECEIVED", "PREPARING", "READY",
+            "CANCELLED", "EXPIRED", "REFUNDED", "UNKNOWN")) {
+            assertFalse(previous.copy(status = status).canReorderPersonal, status)
+        }
+        assertFalse(previous.copy(paymentStatus = "REFUNDED").canReorderPersonal)
         assertFalse(previous.copy(items = emptyList()).canReorderPersonal)
         assertFalse(previous.copy(items = listOf(original.copy(menuId = null))).canReorderPersonal)
     }
@@ -159,10 +163,10 @@ class PersonalReorderTest {
             return ServerCartItem("new-${writes}", "owner", menuId, options.toCartJson(), quantity, unitPrice, "2026-12-28")
                 .also { rows = rows + it }
         }
-        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem {
+        override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int, options: MenuOptions?): ServerCartItem {
             check(previous in rows)
             writeGuard()
-            return previous.copy(quantity = quantity, unitPrice = unitPrice).also { next ->
+            return previous.copy(quantity = quantity, unitPrice = unitPrice, selectedOptions = options?.toCartJson() ?: previous.selectedOptions).also { next ->
                 rows = rows.map { if (it.id == previous.id) next else it }
             }
         }

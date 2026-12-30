@@ -13,6 +13,9 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.storage.storage
+import com.cafeorder.app.model.isProfileJpeg
+import io.ktor.http.ContentType
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -60,6 +63,35 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
         return client.from("profiles").select(columns = Columns.list("id", "name", "grade", "role", "status", "staff_store_id")) {
             filter { eq("id", userId) }
         }.decodeList<AccountProfile>().singleOrNull()
+    }
+
+    suspend fun updateOwnName(userId: String, name: String): AccountProfile {
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        val saved = client.postgrest.rpc("siso_update_my_name", buildJsonObject {
+            put("p_name", name)
+        }).decodeAs<AccountProfile>()
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        check(saved.id == userId && saved.isActiveCustomer)
+        return saved
+    }
+
+    suspend fun loadOwnAvatar(userId: String): ByteArray? {
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        val bucket = client.storage.from("siso-profile-photos")
+        val path = "$userId/profile.jpg"
+        val photo = if (bucket.exists(path)) bucket.downloadAuthenticated(path) else null
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        return photo?.takeIf(::isProfileJpeg)
+    }
+
+    suspend fun saveOwnAvatar(userId: String, photo: ByteArray) {
+        require(isProfileJpeg(photo))
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
+        client.storage.from("siso-profile-photos").upload("$userId/profile.jpg", photo) {
+            upsert = true
+            contentType = ContentType.Image.JPEG
+        }
+        check(client.auth.currentSessionOrNull()?.user?.id == userId)
     }
 
     /** Read-only, authenticated membership progress. Actual eligible purchases are computed by DB. */
@@ -116,4 +148,7 @@ class CafeAuthRepository private constructor(private val client: SupabaseClient)
 
     suspend fun loadMyCoupons(): Result<List<UserCouponRow>> =
         CouponRepository(client).loadMyCoupons()
+
+    suspend fun loadPastCoupons(userId: String): Result<List<UserCouponRow>> =
+        CouponRepository(client).loadPastCoupons(userId)
 }
