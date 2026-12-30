@@ -48,7 +48,10 @@ import com.cafeorder.app.ui.components.toWon
 private data class BulkCartDeletePrompt(val items: List<ConfiguredCartItem>, val unavailableOnly: Boolean)
 
 @Composable
-fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
+fun CartScreen(
+    state: AppState, onBack: () -> Unit, onCheckout: () -> Unit,
+    onEditItem: (ConfiguredCartItem) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var refreshing by remember(state) { mutableStateOf(false) }
     var pendingDelete by remember(state) { mutableStateOf<ConfiguredCartItem?>(null) }
@@ -133,6 +136,8 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
                             },
                             onAdd = { if (!state.cartBusy) scope.launch { state.addConfiguredToCartSynced(item.menu, item.options, 1, item.serverId) } },
                             onDelete = { if (state.canEditCart) pendingDelete = item },
+                            editEligible = !loading && state.cartOptionEditEligible(item),
+                            onEdit = { if (state.canEditCart && state.cartOptionEditEligible(item)) onEditItem(item) },
                         )
                     }
                 }
@@ -171,14 +176,28 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
             onDismissRequest = { pendingBulkDelete = null },
             title = { Text(if (prompt.unavailableOnly) "주문 불가 메뉴를 삭제하시겠어요?" else "선택한 메뉴를 삭제하시겠어요?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("${prompt.items.size}개 항목이 장바구니에서 삭제돼요.", color = Espresso)
-                    prompt.items.take(3).forEach { item ->
-                        Text(item.menu.name + if (item.serverDataValid) " · ${item.quantity}개" else "",
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${prompt.items.size}개 항목이 장바구니에서 삭제돼요.", color = Muted)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(8.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        prompt.items.take(3).forEachIndexed { index, item ->
+                            if (index > 0) HorizontalDivider(color = Hairline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(item.menu.name, Modifier.weight(1f), color = Espresso,
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                if (item.serverDataValid) Text("${item.quantity}개",
+                                    color = Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (prompt.items.size > 3) Text("외 ${prompt.items.size - 3}개 항목",
                             color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (prompt.items.size > 3) Text("외 ${prompt.items.size - 3}개 항목",
-                        color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -201,12 +220,22 @@ fun CartScreen(state: AppState, onBack: () -> Unit, onCheckout: () -> Unit) {
             onDismissRequest = { pendingDelete = null },
             title = { Text("메뉴를 삭제하시겠어요?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.menu.name, fontWeight = FontWeight.SemiBold, color = Espresso)
-                    if (item.serverDataValid && item.options.label.isNotBlank()) {
-                        Text(item.options.label, color = Muted, style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(8.dp)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MenuThumbnail(item.menu, Modifier.size(44.dp), markSoldOut = false)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(item.menu.name, fontWeight = FontWeight.SemiBold, color = Espresso)
+                        if (item.serverDataValid) {
+                            val summary = listOfNotNull(
+                                item.options.label.takeIf { it.isNotBlank() },
+                                "수량 ${item.quantity}개",
+                            ).joinToString(" · ")
+                            Text(summary, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    if (item.serverDataValid) Text("수량 ${item.quantity}개", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -311,6 +340,8 @@ internal fun CartMenuRow(
     checked: Boolean? = null,
     selectionEnabled: Boolean = false,
     onCheckedChange: (Boolean) -> Unit = {},
+    editEligible: Boolean = false,
+    onEdit: (() -> Unit)? = null,
 ) {
     val selectionWidth = 24.dp
     val rowSpacing = if (checked == null) 10.dp else 4.dp
@@ -346,7 +377,7 @@ internal fun CartMenuRow(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     CartLinePrice(item, Modifier.weight(1f))
                     Spacer(Modifier.width(6.dp))
-                    CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete)
+                    CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete, quantityEditable = onEdit == null || editEligible)
                 }
             } else {
                 // Keep the original compact price/quantity row on ordinary phones,
@@ -356,24 +387,45 @@ internal fun CartMenuRow(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             CartLinePrice(item, Modifier.weight(1f))
                             Spacer(Modifier.width(6.dp))
-                            CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete)
+                            CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete, quantityEditable = onEdit == null || editEligible)
                         }
                     } else {
                         Column {
                             CartLinePrice(item)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete)
+                                CartLineControls(item, removeEligible, addEligible, busy, onRemove, onAdd, onDelete, quantityEditable = onEdit == null || editEligible)
                             }
                         }
                     }
                 }
             }
-            if (!item.serverDataValid) {
-                Text("메뉴 또는 옵션 정보를 확인해 주세요. 삭제 후 다시 담을 수 있어요.",
-                    style = MaterialTheme.typography.bodySmall, color = Muted)
-            } else if (item.options.label.isNotBlank()) {
-                Text(item.options.label, style = MaterialTheme.typography.bodySmall, color = Muted)
+            if (onEdit == null) {
+                if (!item.serverDataValid) {
+                    Text("메뉴 또는 옵션 정보를 확인해 주세요. 삭제 후 다시 담을 수 있어요.",
+                        style = MaterialTheme.typography.bodySmall, color = Muted)
+                } else if (item.options.label.isNotBlank()) {
+                    Text(item.options.label, style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!item.serverDataValid) {
+                        Text("메뉴 또는 옵션 정보를 확인해 주세요.", Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall, color = Muted)
+                    } else if (item.options.label.isNotBlank()) {
+                        Text(item.options.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Muted)
+                    } else Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier.heightIn(min = 40.dp)
+                            .clickable(enabled = editEligible && !busy, role = Role.Button, onClick = onEdit)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("옵션 변경", color = if (editEligible && !busy) Walnut else Muted.copy(alpha = .5f),
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             item.menu.availabilityLabel?.takeIf { orderIssue == null }?.let {
                 Text(it, color = if (it == "품절") MaterialTheme.colorScheme.error else Muted, style = MaterialTheme.typography.bodySmall)
@@ -400,6 +452,7 @@ private fun CartLinePrice(item: ConfiguredCartItem, modifier: Modifier = Modifie
 private fun CartLineControls(
     item: ConfiguredCartItem, removeEligible: Boolean, addEligible: Boolean, busy: Boolean,
     onRemove: () -> Unit, onAdd: () -> Unit, onDelete: () -> Unit,
+    quantityEditable: Boolean = true,
 ) {
     if (item.serverDataValid) {
         // One compact 28dp-high outline, with a larger 36dp-high interaction area.
@@ -407,10 +460,10 @@ private fun CartLineControls(
             Box(Modifier.matchParentSize().padding(vertical = 4.dp)
                 .border(1.dp, Hairline, RoundedCornerShape(8.dp)))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CartQuantityButton(false, "${item.menu.name} 수량 줄이기", removeEligible, busy, onRemove)
+                CartQuantityButton(false, "${item.menu.name} 수량 줄이기", removeEligible && quantityEditable, busy, onRemove)
                 Text("${item.quantity}", Modifier.widthIn(min = 24.dp), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall, color = Walnut, fontWeight = FontWeight.SemiBold)
-                CartQuantityButton(true, "${item.menu.name} 수량 늘리기", addEligible, busy, onAdd)
+                CartQuantityButton(true, "${item.menu.name} 수량 늘리기", addEligible && quantityEditable, busy, onAdd)
             }
         }
         Spacer(Modifier.width(4.dp))

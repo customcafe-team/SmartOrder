@@ -189,9 +189,9 @@ fun OrderDetailScreen(
             } else {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OrderProgressTimeline(order)
                     Text(order.storeName, style = MaterialTheme.typography.titleLarge, color = Espresso)
                     order.groupName?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
+                    OrderProgressTimeline(order)
                     HistoryField("주문 번호", order.id)
                     HistoryField("주문 일시", order.orderedAtLabel)
                     HistoryField("주문 유형", order.typeLabel)
@@ -309,7 +309,7 @@ private fun PersonalReorderDialog(
         onDismissRequest = onDismiss,
         title = { Text("이전 주문 다시 담기") },
         text = {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("현재 주문 매장", color = Muted, style = MaterialTheme.typography.labelSmall)
                 Text(plan.storeName, color = Espresso, style = MaterialTheme.typography.titleMedium)
@@ -374,12 +374,12 @@ private fun OrderProgressTimeline(order: HistoryOrder) {
         Modifier.fillMaxWidth().background(Cream, RoundedCornerShape(12.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = order.statusColor())
         if (stage != null) {
             OrderProgressSteps(stage, foreground = Walnut, background = Cream,
                 pendingLine = Hairline, pendingText = Muted, allFinished = order.status == "COMPLETED")
         } else {
             // Cancellation/refund or an unverified payment is not a normal progress sequence.
+            Text(order.statusLabel, style = MaterialTheme.typography.titleLarge, color = order.statusColor())
             if (order.status != "CANCELLED" && order.status != "REFUNDED" &&
                 order.statusLabel != order.paymentStatusLabel) {
                 Text(order.paymentStatusLabel, color = Muted, style = MaterialTheme.typography.bodySmall)

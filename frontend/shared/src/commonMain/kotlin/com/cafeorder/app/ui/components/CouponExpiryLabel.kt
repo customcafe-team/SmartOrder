@@ -10,7 +10,7 @@ import com.cafeorder.app.model.couponExpiryLabel
 import com.cafeorder.app.repository.UserCouponRow
 import com.cafeorder.app.ui.theme.Muted
 
-/** Shared, low-emphasis validity label for both coupon card surfaces. */
+/** Shared, low-emphasis coupon retention deadline (next KST midnight). */
 @Composable
 internal fun CouponExpiryLabel(coupon: UserCouponRow, modifier: Modifier = Modifier) {
     val expiry = coupon.couponExpiryLabel() ?: return

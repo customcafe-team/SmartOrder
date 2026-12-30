@@ -2,12 +2,12 @@ package com.cafeorder.app.model
 
 import kotlinx.serialization.json.JsonNull
 
-/** Only authorized, paid and confirmed personal history can be copied into a personal cart.
+/** Only authorized, paid and completed personal history can be copied into a personal cart.
  * Group history currently lacks menu_id, so names must never be used as identity.
  */
 internal val HistoryOrder.canReorderPersonal: Boolean
     get() = orderType == "PERSONAL" && paymentStatus == "PAID" &&
-        status in setOf("CONFIRMED", "RECEIVED", "PREPARING", "READY", "COMPLETED") &&
+        status == "COMPLETED" &&
         items.isNotEmpty() && items.map { it.id }.distinct().size == items.size &&
         items.any { !it.menuId.isNullOrBlank() }
 

@@ -12,7 +12,7 @@ internal fun cleanSignUpName(name: String): String =
     name.filterNot { it.code in 0..31 || it.code == 127 }.trim()
 
 // PostgreSQL char_length counts Unicode characters, not UTF-16 code units.
-private fun nameLength(name: String): Int = name.indices.count { i ->
+internal fun nameLength(name: String): Int = name.indices.count { i ->
     !(i > 0 && name[i] in '\uDC00'..'\uDFFF' && name[i - 1] in '\uD800'..'\uDBFF')
 }
 

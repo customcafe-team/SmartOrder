@@ -1,6 +1,7 @@
 package com.cafeorder.app.ui.staff
 
 import androidx.compose.foundation.Canvas
+import com.cafeorder.app.ui.components.CafeSwitch
 import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -445,7 +446,7 @@ private fun StaffMenuDetailPage(menu: MenuItem, busy: Boolean, onDismiss: () -> 
             HorizontalDivider(color = Hairline)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("남은 수량 관리", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Switch(checked = tracking, onCheckedChange = { tracking = it }, enabled = !busy)
+                CafeSwitch(checked = tracking, onCheckedChange = { tracking = it }, enabled = !busy)
             }
             if (tracking) {
                 OutlinedTextField(

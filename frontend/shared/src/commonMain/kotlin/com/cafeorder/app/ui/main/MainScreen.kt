@@ -83,6 +83,7 @@ fun MainScreen(
     onCreateGroup: () -> Unit = {},
     onJoinGroup: () -> Unit = {},
     profileRefreshing: Boolean = false,
+    profileAvatar: ByteArray? = null,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val signedIn = state.canUseMemberFeatures && user != null
@@ -145,7 +146,7 @@ fun MainScreen(
                                 auth, sessionStatus, accountProfile,
                                     profileLoading, profileError, onLoginRequired, onOpenSettings, onOpenOrderHistory, onSignUpRequired,
                                     onOpenMembershipGrade = onOpenMembershipGrade,
-                                    onOpenCoupons = onOpenCoupons)
+                                    onOpenCoupons = onOpenCoupons, profileAvatar = profileAvatar)
                                 LoadingRingOverlay(profileRefreshing, Modifier.matchParentSize())
                             }
                         }

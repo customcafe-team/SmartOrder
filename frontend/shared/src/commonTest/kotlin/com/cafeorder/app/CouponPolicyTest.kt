@@ -56,13 +56,15 @@ class CouponPolicyTest {
         assertEquals("이미 사용한 쿠폰입니다.", coupon().copy(usedOrderId = "order-id").checkoutCouponUnavailableReason(5000, nine))
     }
 
-    @Test fun expiryLabelUsesIssuedDateAndConfiguredEndHour() {
-        assertEquals("2026.12.28 11:00까지", coupon().couponExpiryLabel())
-        assertEquals("2027.01.02 17:00까지",
+    @Test fun expiryLabelUsesNextKstMidnightNotRedemptionEndHour() {
+        assertEquals("2026.12.29 00:00까지", coupon().couponExpiryLabel())
+        assertEquals("2027.01.03 00:00까지",
             coupon(morning.copy(validStartHour = 13, validEndHour = 17), "2027-01-02").couponExpiryLabel())
-        assertEquals("2026.12.28까지", coupon(morning.copy(validEndHour = 24)).couponExpiryLabel())
-        assertNull(coupon().copy(coupons = null).couponExpiryLabel())
-        assertNull(coupon(morning.copy(validEndHour = 25)).couponExpiryLabel())
+        assertEquals("2026.12.29 00:00까지", coupon(morning.copy(validEndHour = 24)).couponExpiryLabel())
+        assertEquals("2026.12.29 00:00까지", coupon().copy(coupons = null).couponExpiryLabel())
+        assertEquals("2026.12.29 00:00까지", coupon(morning.copy(validEndHour = 25)).couponExpiryLabel())
+        assertEquals("2027.01.01 00:00까지", coupon(date = "2026-12-31").couponExpiryLabel())
+        assertEquals("2028.02.29 00:00까지", coupon(date = "2028-02-28").couponExpiryLabel())
         assertNull(coupon(date = "invalid-date").couponExpiryLabel())
     }
 

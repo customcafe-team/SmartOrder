@@ -69,6 +69,7 @@ import com.cafeorder.app.ui.main.MainScreen
 import com.cafeorder.app.ui.menu.MenuSearchScreen
 import com.cafeorder.app.ui.menu.SeasonalBannerDetailScreen
 import com.cafeorder.app.ui.profile.CouponsScreen
+import com.cafeorder.app.ui.menu.MenuDetailScreen
 import com.cafeorder.app.ui.menu.MenuDetailWindowState
 import com.cafeorder.app.ui.menu.LocalMenuDetailWindow
 import com.cafeorder.app.ui.menu.LocalMenuDetailHost
@@ -120,6 +121,8 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
             onDispose { state.cancelFavoriteRequests() }
         }
         var profile by remember(userId) { mutableStateOf<AccountProfile?>(null) }
+        var profileAvatar by remember(userId) { mutableStateOf<ByteArray?>(null) }
+        var avatarLoading by remember(userId) { mutableStateOf(false) }
         var profileLoading by remember(userId) { mutableStateOf(userId != null) }
         var profileError by remember(userId) { mutableStateOf(false) }
         var profileRetry by remember(userId) { mutableStateOf(0) }
@@ -244,6 +247,13 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                 customerReady && !profileLoading) {
                 profileTabRefreshing = true
                 try {
+                    try {
+                        auth.loadOwnMembershipProgress(userId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Keep the account available even if membership refresh is unavailable.
+                    }
                     profile = auth.loadOwnProfile(userId)
                     profileError = false
                 } catch (e: CancellationException) {
@@ -253,6 +263,21 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                     profileError = true
                 } finally {
                     profileTabRefreshing = false
+                }
+            }
+        }
+        val profileAreaVisible = state.currentTab == MainTab.MY || backStack.last() == Route.Settings
+        LaunchedEffect(userId, customerReady, auth, if (profileAreaVisible) state.tabSelectionVersion else null) {
+            if (userId != null && customerReady && auth != null && profileAreaVisible) {
+                avatarLoading = true
+                try {
+                    profileAvatar = auth.loadOwnAvatar(userId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A photo failure must not sign out the customer or clear a known image.
+                } finally {
+                    avatarLoading = false
                 }
             }
         }
@@ -417,11 +442,11 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
             (currentRoute == Route.Main && (state.currentTab == MainTab.MENU ||
                 state.currentTab == MainTab.STORE || state.menuDetail != null)))
         val showCartStatus = (currentRoute == Route.Main && (state.currentTab == MainTab.MENU || state.menuDetail != null)) ||
-            currentRoute == Route.Checkout || currentRoute == Route.MenuSearch
+            currentRoute == Route.Checkout || currentRoute == Route.MenuSearch || currentRoute is Route.CartEdit
         val hasTopBanner = (showFavoriteStatus && !state.favoritesBusy && state.favoritesError != null) ||
             (showCartStatus && state.hasRemoteCart && !state.cartBusy && state.cartError != null)
         val isDetailHost = (currentRoute == Route.Main && state.menuDetail != null) ||
-            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail || currentRoute is Route.SeasonalDetail
+            currentRoute == Route.MenuSearch || currentRoute is Route.GroupDetail || currentRoute is Route.SeasonalDetail || currentRoute is Route.CartEdit
         val drawBehindStatus = isDetailHost && detailWindow.isActive(currentRoute) && !hasTopBanner
         val safeInsets = WindowInsets.safeDrawing
         val detailTop = if (drawBehindStatus) safeInsets.asPaddingValues().calculateTopPadding() else 0.dp
@@ -467,10 +492,28 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                             },
                             onLoginRequired = ::openAuth,
                         )
-                        Route.Coupons -> CouponsScreen(
-                            onBack = ::pop,
-                            onLoadCoupons = { auth?.loadMyCoupons() ?: Result.failure(IllegalStateException("로그인이 필요합니다.")) },
-                        )
+                        Route.Coupons -> if (auth != null && userId != null && customerReady) {
+                            CouponsScreen(
+                                ownerId = userId,
+                                onBack = ::pop,
+                                onLoadCoupons = { auth.loadMyCoupons() },
+                                onOpenPastCoupons = { push(Route.PastCoupons(userId)) },
+                            )
+                        } else {
+                            MemberAccessScreen("쿠폰함", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
+                        is Route.PastCoupons -> if (auth != null && userId == route.ownerId && customerReady) {
+                            CouponsScreen(
+                                ownerId = route.ownerId,
+                                past = true,
+                                onBack = ::pop,
+                                onLoadCoupons = { auth.loadPastCoupons(route.ownerId) },
+                            )
+                        } else {
+                            MemberAccessScreen("지난 쿠폰", userId == null, sessionStatus == SessionStatus.Initializing,
+                                auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
+                        }
                         is Route.SeasonalDetail -> SeasonalBannerDetailScreen(
                             bannerId = route.bannerId, state = state, onBack = ::pop,
                             onGoOrder = { state.selectMainTab(MainTab.MENU); reset(Route.Main) },
@@ -499,6 +542,7 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                             onOpenSeasonalBanner = { bannerId -> push(Route.SeasonalDetail(bannerId)) },
                             onOpenCoupons = { push(Route.Coupons) },
                             accountProfile = profile,
+                            profileAvatar = profileAvatar,
                             profileLoading = profileLoading,
                             profileError = profileError,
                             profileRefreshing = profileTabRefreshing,
@@ -555,11 +599,27 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                             onBack = ::pop, onRetry = { profileRetry++ }, onLoginRequired = ::openAuth,
                             signingOut = accountSigningOut, signOutNotice = accountNotice, onSignOut = ::signOutAccount,
                             onNotificationSettings = { push(Route.NotificationSettings) },
+                            profileAvatar = profileAvatar,
+                            editingAllowed = !profileTabRefreshing && !avatarLoading && !accountSigningOut,
+                            onSaveName = { newName ->
+                                val owner = checkNotNull(userId)
+                                val saved = checkNotNull(auth).updateOwnName(owner, newName)
+                                profile = saved
+                                state.showFeedback("이름이 변경되었습니다.")
+                            },
+                            onSavePhoto = { photo ->
+                                val owner = checkNotNull(userId)
+                                checkNotNull(auth).saveOwnAvatar(owner, photo)
+                                profileAvatar = photo
+                                state.showFeedback("프로필 사진이 변경되었습니다.")
+                            },
                         )
                         Route.NotificationSettings -> com.cafeorder.app.ui.profile.NotificationSettingsScreen(state, ::pop)
                         is Route.MembershipGrade -> if (auth != null && customerReady && userId == route.ownerId) {
                             MembershipGradeScreen(route.ownerId, profile?.takeIf { it.id == route.ownerId }?.grade,
-                                auth, onBack = ::pop)
+                                auth, onBack = ::pop, onGradeConfirmed = { grade ->
+                                    profile = profile?.takeIf { it.id == route.ownerId }?.copy(grade = grade) ?: profile
+                                })
                         } else {
                             MemberAccessScreen("회원 등급", true, sessionStatus == SessionStatus.Initializing,
                                 auth != null, onLoginRequired = ::openAuth, onBack = ::pop)
@@ -588,7 +648,33 @@ fun App(paymentPresenter: TossPaymentPresenter? = null) {
                                 checkoutDraft = CheckoutDraft()
                                 push(Route.Checkout)
                             }
+                        }, onEditItem = { item ->
+                            if (state.canEditCart && state.cartOptionEditEligible(item)) push(Route.CartEdit(item, userId))
                         })
+                        is Route.CartEdit -> {
+                            val currentMenu = state.cartOptionEditMenu(route.item)
+                            val sameOwner = route.ownerId == userId
+                            MenuDetailScreen(
+                                menu = currentMenu ?: route.item.menu,
+                                isFavorite = false,
+                                onToggleFavorite = {},
+                                onBack = { if (!state.cartBusy) pop() },
+                                onConfirm = { options, quantity ->
+                                    val saved = sameOwner && state.editConfiguredCartItem(route.item, options, quantity)
+                                    if (saved && backStack.last() == route) pop()
+                                    saved
+                                },
+                                orderingEnabled = sameOwner && currentMenu != null && state.canEditCart,
+                                confirmFailureMessage = { state.cartError },
+                                orderingBlockReason = if (!sameOwner || currentMenu == null)
+                                    "장바구니 정보가 변경되었어요. 장바구니로 돌아가 다시 확인해 주세요." else null,
+                                syncLoading = state.cartBusy,
+                                editingCartItem = true,
+                                initialOptions = route.item.options,
+                                initialQuantity = route.item.quantity,
+                                editQuantityLimit = { state.cartOptionEditQuantityLimit(route.item, it) },
+                            )
+                        }
                         Route.Checkout -> CheckoutScreen(
                             state, checkoutDraft,
                             onDraftChange = { checkoutDraft = it }, onBack = ::pop,

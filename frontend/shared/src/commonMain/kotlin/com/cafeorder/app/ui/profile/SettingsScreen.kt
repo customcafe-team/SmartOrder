@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cafeorder.app.AppState
 import com.cafeorder.app.repository.AccountProfile
+import com.cafeorder.app.ui.components.CafeSwitch
 import com.cafeorder.app.ui.components.ScreenHeader
 import com.cafeorder.app.ui.components.CafeAlertDialog
 import com.cafeorder.app.ui.components.CafeDialogButton
@@ -30,6 +31,10 @@ fun SettingsScreen(
     onLoginRequired: () -> Unit,
     signingOut: Boolean = false, signOutNotice: String? = null,
     onSignOut: () -> Unit, onNotificationSettings: () -> Unit,
+    profileAvatar: ByteArray? = null,
+    editingAllowed: Boolean = false,
+    onSaveName: suspend (String) -> Unit = {},
+    onSavePhoto: suspend (ByteArray) -> Unit = {},
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     var confirmSignOut by remember(user?.id) { mutableStateOf(false) }
@@ -39,7 +44,6 @@ fun SettingsScreen(
         ScreenHeader("설정", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SectionLabel("계정")
             if (user == null) {
                 Text(if (sessionStatus == SessionStatus.Initializing) "로그인 상태 확인 중" else "로그인 후 계정 정보를 확인할 수 있어요.",
                     color = Muted, style = MaterialTheme.typography.bodyMedium)
@@ -52,32 +56,41 @@ fun SettingsScreen(
                     error -> "조회 실패"
                     else -> "정보 없음"
                 }
-                AccountField("이름", own?.name?.takeIf { it.isNotBlank() } ?: emptyLabel)
+                if (own?.isActiveCustomer == true) {
+                    key(user.id) {
+                        SettingsProfileHeader(own, profileAvatar, editingAllowed && !loading,
+                            onSaveName, onSavePhoto)
+                    }
+                }
+                if (own?.isActiveCustomer != true)
+                    AccountField("이름", own?.name?.takeIf { it.isNotBlank() } ?: emptyLabel)
                 AccountField("이메일", user.email ?: "미등록")
                 AccountField("회원 등급", own?.grade?.takeIf { it.isNotBlank() } ?: emptyLabel)
                 if (error || (!loading && own == null))
                     TextButton(onClick = onRetry) { Text("계정 정보 다시 조회") }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
-            SectionLabel("앱 설정")
             if (user != null) SettingsAction("알림 설정", onNotificationSettings)
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("위치 기반 매장 찾기", style = MaterialTheme.typography.bodyLarge)
                     Text("현재 위치로 매장 거리 계산 · 위치 저장 안 함", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
-                Switch(checked = state.locationEnabled, onCheckedChange = state::updateLocationEnabled)
+                CafeSwitch(checked = state.locationEnabled, onCheckedChange = state::updateLocationEnabled)
             }
             SettingsAction("최근 검색어 삭제", { clearHistory = true }, enabled = state.storeSearchHistory.isNotEmpty())
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
-            SectionLabel("서비스")
             SettingsAction("이용 안내", { help = true })
             if (user != null) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
-                TextButton(onClick = { confirmSignOut = true }, enabled = !signingOut,
-                    modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp)) {
-                    Text(if (signingOut) "로그아웃 중…" else "로그아웃", color = MaterialTheme.colorScheme.error)
-                }
+                Text(
+                    if (signingOut) "로그아웃 중…" else "로그아웃",
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                        .padding(vertical = 12.dp)
+                        .clickable(enabled = !signingOut, role = Role.Button) { confirmSignOut = true },
+                    color = if (signingOut) Muted else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 signOutNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -113,7 +126,7 @@ fun NotificationSettingsScreen(state: AppState, onBack: () -> Unit) {
                     Text("앱 푸시 알림", style = MaterialTheme.typography.bodyLarge)
                     Text("수신 기능 준비 중 · 설정만 저장돼요.", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
-                Switch(checked = state.pushNotificationsEnabled, onCheckedChange = state::updatePushNotificationsEnabled,
+                CafeSwitch(checked = state.pushNotificationsEnabled, onCheckedChange = state::updatePushNotificationsEnabled,
                     modifier = Modifier.semantics { contentDescription = "앱 푸시 알림" })
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Hairline)
@@ -123,7 +136,7 @@ fun NotificationSettingsScreen(state: AppState, onBack: () -> Unit) {
                     Text("안 읽은 알림만 보기", style = MaterialTheme.typography.bodyLarge)
                     Text("알림 목록의 표시 방식만 바꿔요.", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
-                Switch(checked = state.unreadNotificationsOnly, onCheckedChange = state::updateUnreadNotificationsOnly)
+                CafeSwitch(checked = state.unreadNotificationsOnly, onCheckedChange = state::updateUnreadNotificationsOnly)
             }
             Text("주문·그룹 알림의 수신이나 읽음 상태는 변경하지 않아요.",
                 color = Muted, style = MaterialTheme.typography.bodySmall)

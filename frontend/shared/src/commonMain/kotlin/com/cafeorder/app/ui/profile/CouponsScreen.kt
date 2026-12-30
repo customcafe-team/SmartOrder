@@ -28,26 +28,31 @@ import com.cafeorder.app.ui.theme.Paper
 
 @Composable
 fun CouponsScreen(
+    ownerId: String,
     onBack: () -> Unit,
     onLoadCoupons: suspend () -> Result<List<UserCouponRow>>,
+    past: Boolean = false,
+    onOpenPastCoupons: (() -> Unit)? = null,
 ) {
     val creamBg = Color(0xFFFAF7F2)
     val darkBrown = Color(0xFF2E2119)
     val muted = Color(0xFF7D6E63)
-    var coupons by remember { mutableStateOf<List<UserCouponRow>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var coupons by remember(ownerId, past) { mutableStateOf<List<UserCouponRow>>(emptyList()) }
+    var loading by remember(ownerId, past) { mutableStateOf(true) }
+    var errorMsg by remember(ownerId, past) { mutableStateOf<String?>(null) }
     val now = rememberCouponNow()
     val seoulTime = couponSeoulTime(now)
-    val todaysCoupons = coupons.filter { it.isIssuedToday(seoulTime) }
-    var refreshVersion by remember { mutableStateOf(0) }
+    val visibleCoupons = coupons.filter {
+        if (past) it.issuedDate < seoulTime.date else it.isIssuedToday(seoulTime)
+    }
+    var refreshVersion by remember(ownerId, past) { mutableStateOf(0) }
 
-    LaunchedEffect(seoulTime.date, refreshVersion) {
+    LaunchedEffect(ownerId, past, seoulTime.date, refreshVersion) {
         loading = true
         errorMsg = null
         onLoadCoupons()
             .onSuccess { coupons = it }
-            .onFailure { errorMsg = it.message ?: "쿠폰을 불러오지 못했습니다." }
+            .onFailure { errorMsg = if (past) "지난 쿠폰을 불러오지 못했어요." else "쿠폰을 불러오지 못했어요." }
         loading = false
     }
 
@@ -56,7 +61,13 @@ fun CouponsScreen(
             .fillMaxSize()
             .background(creamBg),
     ) {
-        ScreenHeader("쿠폰함", onBack)
+        ScreenHeader(if (past) "지난 쿠폰" else "쿠폰함", onBack, trailing = {
+            if (!past && onOpenPastCoupons != null) {
+                TextButton(onClick = onOpenPastCoupons, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("지난 쿠폰", color = muted, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        })
 
         when {
             loading -> {
@@ -75,12 +86,15 @@ fun CouponsScreen(
                     }
                 }
             }
-            todaysCoupons.isEmpty() -> {
+            visibleCoupons.isEmpty() -> {
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("보유한 쿠폰이 없어요.", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = darkBrown)
-                        Spacer(Modifier.height(6.dp))
-                        Text("메뉴 화면 배너에서 오늘의 쿠폰을 받아보세요!", fontSize = 13.sp, color = muted)
+                        Text(if (past) "지난 쿠폰이 없어요." else "보유한 쿠폰이 없어요.",
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = darkBrown)
+                        if (!past) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("메뉴 화면 배너에서 오늘의 쿠폰을 받아보세요!", fontSize = 13.sp, color = muted)
+                        }
                     }
                 }
             }
@@ -90,12 +104,13 @@ fun CouponsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(todaysCoupons, key = { it.id }) { item ->
+                    items(visibleCoupons, key = { it.id }) { item ->
                         val isUsed = item.hasBeenRedeemed()
                         val info = item.coupons
                         // No cart selected here: actual minimum-order validation belongs to checkout.
-                        val reason = item.checkoutCouponUnavailableReason(Int.MAX_VALUE, seoulTime)
-                        val usable = reason == null
+                        val reason = if (past && !isUsed) "사용 기간이 지났어요."
+                            else item.checkoutCouponUnavailableReason(Int.MAX_VALUE, seoulTime)
+                        val usable = !past && reason == null
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -107,7 +122,12 @@ fun CouponsScreen(
                                     coupon = item,
                                     discountAmount = info?.discountAmount,
                                     available = usable,
-                                    statusText = if (isUsed) "사용 완료" else if (usable) "사용 가능" else "사용 불가",
+                                    statusText = when {
+                                        isUsed -> "사용 완료"
+                                        past -> "기간 만료"
+                                        usable -> "사용 가능"
+                                        else -> "사용 불가"
+                                    },
                                     reason = if (isUsed) null else reason,
                                     highlightReason = !isUsed && reason != null,
                                 )

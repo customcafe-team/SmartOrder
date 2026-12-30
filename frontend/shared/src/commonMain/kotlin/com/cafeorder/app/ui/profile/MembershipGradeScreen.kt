@@ -31,6 +31,7 @@ internal fun MembershipGradeScreen(
     profileGrade: String?,
     auth: CafeAuthRepository,
     onBack: () -> Unit,
+    onGradeConfirmed: (String) -> Unit = {},
 ) {
     var progress by remember(ownerId, auth) { mutableStateOf<MembershipProgress?>(null) }
     var loading by remember(ownerId, auth) { mutableStateOf(true) }
@@ -40,7 +41,9 @@ internal fun MembershipGradeScreen(
         loading = true
         unavailable = false
         try {
-            progress = auth.loadOwnMembershipProgress(ownerId)
+            val refreshed = auth.loadOwnMembershipProgress(ownerId)
+            progress = refreshed
+            onGradeConfirmed(refreshed.currentGrade)
         } catch (e: CancellationException) {
             throw e
         } catch (e: PostgrestRestException) {
