@@ -66,7 +66,8 @@ fun OrderProgressSteps(
         }
         Row(Modifier.fillMaxWidth()) {
             stages.forEachIndexed { i, item ->
-                Text(item.label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                val label = if (allFinished && i == stages.lastIndex) "수령 완료" else item.label
+                Text(label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                     color = if (i <= current) foreground else pendingText,
                     style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                     fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal)

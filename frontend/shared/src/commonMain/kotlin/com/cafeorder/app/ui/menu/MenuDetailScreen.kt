@@ -43,6 +43,10 @@ fun MenuDetailScreen(
     confirmFailureMessage: () -> String? = { null },
     orderingBlockReason: String? = null,
     syncLoading: Boolean = false,
+    editingCartItem: Boolean = false,
+    initialOptions: MenuOptions = defaultMenuOptions(menu),
+    initialQuantity: Int = 1,
+    editQuantityLimit: ((MenuOptions) -> Int)? = null,
 ) {
     val detailWindow = LocalMenuDetailWindow.current
     val detailHost = LocalMenuDetailHost.current
@@ -51,13 +55,14 @@ fun MenuDetailScreen(
         if (detailHost != null) detailWindow?.show(detailHost, detailToken)
         onDispose { detailWindow?.hide(detailToken) }
     }
-    var options by remember(menu.id) { mutableStateOf(defaultMenuOptions(menu)) }
-    var quantity by remember(menu.id) { mutableStateOf(1) }
+    var options by remember(menu.id) { mutableStateOf(initialOptions) }
+    var quantity by remember(menu.id) { mutableStateOf(initialQuantity) }
     var error by remember(menu.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var submitting by remember(menu.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     val temperatures = availableTemperatures(menu)
+    val quantityLimit = editQuantityLimit?.invoke(options) ?: availableQuantity
     val total = (menu.price + options.extraPrice) * quantity
     val soldOut = menu.availabilityLabel == "품절"
     val showSoldOut = soldOut && !submitting
@@ -171,7 +176,7 @@ fun MenuDetailScreen(
                 OutlinedButton(onClick = { quantity--; error = false }, enabled = !submitting && quantity > 1,
                     shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp)) { Text("−") }
                 Text(quantity.toString(), Modifier.padding(horizontal = 16.dp))
-                OutlinedButton(onClick = { quantity++; error = false }, enabled = !submitting && quantity < availableQuantity.coerceAtMost(MAX_CART_QUANTITY),
+                OutlinedButton(onClick = { quantity++; error = false }, enabled = !submitting && quantity < quantityLimit.coerceAtMost(MAX_CART_QUANTITY),
                     shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp)) { Text("+") }
             }
             Spacer(Modifier.height(8.dp))
@@ -183,16 +188,16 @@ fun MenuDetailScreen(
         ) {
             // Sold out is already communicated by the disabled action itself.
             if (!showSoldOut) {
-                if (error && !submitting) Text(confirmFailureMessage() ?: "담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (error && !submitting) Text(confirmFailureMessage() ?: if (editingCartItem) "수정하지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요." else "담지 못했어요. 재고, 옵션 및 장바구니 상태를 확인해 주세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 if (!submitting && (!orderingEnabled || !menu.isAvailable)) Text(orderingBlockReason ?: menu.availabilityLabel ?: "현재 더 담을 수 없는 메뉴예요.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                else if (quantity > availableQuantity) Text(orderingBlockReason ?: "장바구니에 담을 수 있는 재고가 부족해요.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                else if (quantity > quantityLimit) Text(orderingBlockReason ?: if (editingCartItem) "재고 또는 동일 옵션의 최대 수량(99개)을 확인해 주세요." else "장바구니에 담을 수 있는 재고가 부족해요.", color = Muted, style = MaterialTheme.typography.bodySmall)
             }
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MenuFavoriteButton(isFavorite, onToggleFavorite, menu.name, enabled = !submitting)
+                if (!editingCartItem) MenuFavoriteButton(isFavorite, onToggleFavorite, menu.name, enabled = !submitting)
                 Button(onClick = {
                     if (!submitting) {
                         submitting = true
@@ -205,15 +210,16 @@ fun MenuDetailScreen(
                         }
                     }
                 },
-                    enabled = !submitting && !soldOut && orderingEnabled && menu.isAvailable && quantity <= availableQuantity && validMenuOptions(menu, options),
+                    enabled = !submitting && !soldOut && orderingEnabled && menu.isAvailable && quantity <= quantityLimit && validMenuOptions(menu, options),
                     modifier = Modifier.weight(1f).height(42.dp),
                     shape = shape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
                         when {
-                            submitting -> "담는 중…"
+                            submitting -> if (editingCartItem) "변경 중…" else "담는 중…"
                             showSoldOut -> "품절"
+                            editingCartItem -> "변경 완료"
                             else -> "${total.toWon()} 담기"
                         },
                         color = if (showSoldOut) MaterialTheme.colorScheme.error else Color.Unspecified,

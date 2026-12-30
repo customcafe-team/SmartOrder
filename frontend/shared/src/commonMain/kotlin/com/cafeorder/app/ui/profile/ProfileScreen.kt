@@ -51,6 +51,7 @@ fun ProfileScreen(
     onOpenOrderHistory: () -> Unit, onSignUpRequired: () -> Unit,
     onOpenMembershipGrade: () -> Unit,
     onOpenCoupons: () -> Unit,
+    profileAvatar: ByteArray? = null,
 ) {
     val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
     val initializing = sessionStatus == SessionStatus.Initializing
@@ -88,8 +89,7 @@ fun ProfileScreen(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HaruImage(HaruAsset.PROFILE, Modifier.size(56.dp).clip(CircleShape),
-                        contentDescription = null, contentScale = ContentScale.Fit)
+                    AccountAvatar(profileAvatar, Modifier.size(56.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(displayName?.let { "${it}님" } ?: when {
@@ -171,7 +171,7 @@ internal fun UsageHelpDialog(onClose: () -> Unit) {
     CafeAlertDialog(onDismissRequest = onClose,
         title = { Text("이용 안내") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("매장 선택", fontWeight = FontWeight.SemiBold)
                 Text("메뉴 화면에서 매장을 선택하면 해당 매장의 메뉴와 판매 상태를 확인할 수 있어요.", color = Muted)
                 Text("그룹 주문", fontWeight = FontWeight.SemiBold)

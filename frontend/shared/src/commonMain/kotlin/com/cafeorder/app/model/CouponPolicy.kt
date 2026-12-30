@@ -48,14 +48,16 @@ internal fun UserCouponRow.checkoutCouponUnavailableReason(subtotal: Int, time: 
     }
 }
 
-/** Daily-issued coupons end at the configured hour of their KST issue date. */
+/** The coupon lists retain today's issued rows until the next KST midnight.
+ * This display deadline is independent of the configured redemption hours.
+ */
 internal fun UserCouponRow.couponExpiryLabel(): String? {
-    val info = coupons ?: return null
-    if (!info.hasValidCouponHours()) return null
-    if (runCatching { Instant.parse("${issuedDate}T00:00:00Z") }.isFailure) return null
-    val date = issuedDate.replace('-', '.')
-    return if (info.validEndHour == 24) "${date}까지"
-        else "$date ${info.validEndHour.toString().padStart(2, '0')}:00까지"
+    val nextDate = runCatching {
+        // Treat the ISO date as a civil calendar date; adding one day here
+        // computes the next date label, not a UTC expiration timestamp.
+        (Instant.parse("${issuedDate}T00:00:00Z") + 24.hours).toString().substringBefore('T')
+    }.getOrNull() ?: return null
+    return "${nextDate.replace('-', '.')} 00:00까지"
 }
 
 internal fun CouponMasterInfo.couponHoursLabel(): String {

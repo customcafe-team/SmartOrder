@@ -108,6 +108,7 @@ kotlin {
             implementation(libs.supabase.postgrest)
             implementation(libs.supabase.functions)
             implementation(libs.supabase.realtime)
+            implementation(libs.supabase.storage)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.animation)

@@ -5,6 +5,7 @@ import com.cafeorder.app.ui.components.RegisterBackPreviewPage
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import com.cafeorder.app.model.MenuItem
+import com.cafeorder.app.model.LoopingBannerPages
 import com.cafeorder.app.ui.components.FavoriteMenuThumbnail
 import com.cafeorder.app.ui.components.FavoriteListHeartButton
 import com.cafeorder.app.ui.components.MenuThumbnail
@@ -67,6 +68,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.delay
 
 /** 와이어프레임 2: 메뉴 선택 (검색 / 장바구니 / 카테고리 탭 / 메뉴 목록) */
@@ -423,15 +426,27 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier, onBannerClick:
             HaruAsset.SEASONAL_3 to "여름 에이드 페어링",
         )
     }
-    val pagerState = rememberPagerState(pageCount = { banners.size })
+    val loop = remember(banners.size) { LoopingBannerPages(banners.size) }
+    val pagerState = rememberPagerState(
+        initialPage = loop.initialPage,
+        pageCount = { loop.pageCount },
+    )
 
-    // 3.5초마다 다음 배너로 자동 전환
-    LaunchedEffect(Unit) {
+    // Both a swipe and automatic playback move to an adjacent repeated banner.
+    // Recenter on the same artwork only after a swipe settles near a virtual edge.
+    LaunchedEffect(pagerState, loop) {
+        snapshotFlow { if (pagerState.isScrollInProgress) null else pagerState.settledPage }
+            .collect { page ->
+                page?.let { loop.recenterTarget(it) }?.let { target ->
+                    launch { pagerState.scrollToPage(target) }.join()
+                }
+            }
+    }
+    LaunchedEffect(pagerState, loop) {
         while (true) {
             delay(3000L)
-            if (!pagerState.isScrollInProgress) {
-                val nextPage = (pagerState.currentPage + 1) % banners.size
-                pagerState.animateScrollToPage(nextPage)
+            if (!pagerState.isScrollInProgress && pagerState.currentPage < loop.pageCount - 1) {
+                launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }.join()
             }
         }
     }
@@ -441,10 +456,11 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier, onBannerClick:
             state = pagerState,
             modifier = Modifier.fillMaxWidth().aspectRatio(2.9f),
         ) { page ->
-            val (asset, description) = banners[page]
+            val bannerIndex = loop.bannerIndex(page)
+            val (asset, description) = banners[bannerIndex]
             HaruImage(
                 asset = asset,
-                modifier = Modifier.fillMaxSize().clickable { val id = when (page) { 0 -> "seasonal_1"; 1 -> "seasonal_2"; else -> "seasonal_3" }; onBannerClick(id) },
+                modifier = Modifier.fillMaxSize().clickable { onBannerClick("seasonal_${bannerIndex + 1}") },
                 contentDescription = description,
                 contentScale = ContentScale.Crop,
             )
@@ -458,7 +474,7 @@ private fun SeasonalBannerCarousel(modifier: Modifier = Modifier, onBannerClick:
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             repeat(banners.size) { index ->
-                val isSelected = pagerState.currentPage == index
+                val isSelected = loop.bannerIndex(pagerState.currentPage) == index
                 Box(
                     modifier = Modifier
                         .size(if (isSelected) 7.dp else 5.dp)

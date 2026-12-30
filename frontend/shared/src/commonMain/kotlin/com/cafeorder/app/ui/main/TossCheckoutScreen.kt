@@ -1,5 +1,6 @@
 package com.cafeorder.app.ui.main
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,47 +71,37 @@ fun TossCheckoutScreen(
             if (!busy && receipt == null && !payment.unresolved) {
                 BackNavigationButton(onClick = onBack)
             }
-            if (receipt != null) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("주문이 접수되었어요", style = MaterialTheme.typography.titleLarge, color = Walnut)
-                    Text("테스트 결제가 서버에서 확인되었습니다.", color = Muted)
-                    HorizontalDivider(color = Hairline)
-                    Text("주문 번호", style = MaterialTheme.typography.labelMedium, color = Muted)
-                    Text(receipt.orderId)
-                    Text("결제 금액 ${receipt.amount.toWon()}", style = MaterialTheme.typography.titleLarge)
-                }
-            } else {
-                // Center the compact result in the space above the fixed actions. Long accessibility
-                // text can still scroll without moving the bottom buttons off screen.
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (retryOutcome != null) {
-                            PaymentRetrySummary(retryOutcome, payment.message, canReviewCheckout)
-                        } else {
-                            val incomplete = !busy && payment.pendingStatusVerified
-                            val expired = incomplete && reservationExpired && attempt?.phase == PersonalPaymentPhase.RESERVED
-                            val storeName = state.branches.firstOrNull { it.id == attempt?.storeId }?.name
-                                ?: state.checkoutBranch?.name
-                            val amount = attempt?.expectedAmount
-                                ?: state.payableCheckoutTotal.takeIf { state.checkoutCount > 0 }
-                            val heading = when {
-                                payment.widgetOpen -> "결제창에서 결제해 주세요"
-                                payment.busy -> "결제 정보를 확인하고 있어요"
-                                expired -> "결제 시간이 지났어요"
-                                incomplete -> "결제가 완료되지 않았어요"
-                                attempt?.phase == PersonalPaymentPhase.AUTHORIZED -> "결제 승인 확인이 필요해요"
-                                attempt != null || payment.unresolved -> "결제 상태를 확인해 주세요"
-                                else -> "결제 정보를 확인해 주세요"
-                            }
-                            val help = when {
-                                busy -> null
-                                expired -> "취소 후 다시 결제해 주세요."
-                                else -> payment.message
-                            }
-                            PaymentRecoverySummary(heading, help, amount, storeName, attention = !busy)
+            // Center every result above the fixed actions, with scroll support for
+            // small screens and large accessibility text.
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (receipt != null) {
+                        PaymentReceiptSummary(receipt)
+                    } else if (retryOutcome != null) {
+                        PaymentRetrySummary(retryOutcome, payment.message, canReviewCheckout)
+                    } else {
+                        val incomplete = !busy && payment.pendingStatusVerified
+                        val expired = incomplete && reservationExpired && attempt?.phase == PersonalPaymentPhase.RESERVED
+                        val storeName = state.branches.firstOrNull { it.id == attempt?.storeId }?.name
+                            ?: state.checkoutBranch?.name
+                        val amount = attempt?.expectedAmount
+                            ?: state.payableCheckoutTotal.takeIf { state.checkoutCount > 0 }
+                        val heading = when {
+                            payment.widgetOpen -> "결제창에서 결제해 주세요"
+                            payment.busy -> "결제 정보를 확인하고 있어요"
+                            expired -> "결제 시간이 지났어요"
+                            incomplete -> "결제가 완료되지 않았어요"
+                            attempt?.phase == PersonalPaymentPhase.AUTHORIZED -> "결제 승인 확인이 필요해요"
+                            attempt != null || payment.unresolved -> "결제 상태를 확인해 주세요"
+                            else -> "결제 정보를 확인해 주세요"
                         }
+                        val help = when {
+                            busy -> null
+                            expired -> "취소 후 다시 결제해 주세요."
+                            else -> payment.message
+                        }
+                        PaymentRecoverySummary(heading, help, amount, storeName, attention = !busy)
                     }
                 }
             }
@@ -170,6 +163,43 @@ fun TossCheckoutScreen(
             }
         }
         LoadingRingOverlay(payment.busy, Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun PaymentReceiptSummary(receipt: PersonalPaymentReceipt) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(52.dp).background(Success.copy(alpha = .13f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(27.dp)) {
+                val stroke = 2.7.dp.toPx()
+                val start = Offset(size.width * .17f, size.height * .50f)
+                val joint = Offset(size.width * .40f, size.height * .72f)
+                val end = Offset(size.width * .84f, size.height * .28f)
+                drawLine(Success, start, joint, stroke, StrokeCap.Round)
+                drawLine(Success, joint, end, stroke, StrokeCap.Round)
+            }
+        }
+        Text("주문이 접수되었어요", style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold, color = Walnut, textAlign = TextAlign.Center)
+        Text("주문 상세에서 진행 상태를 확인해 주세요.",
+            color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("결제 금액", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text(receipt.amount.toWon(), color = Walnut, style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("주문 번호", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Text(receipt.orderId, color = Muted, style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center)
+        }
+        Text("테스트 결제입니다. 실제 금액은 청구되지 않아요.",
+            color = Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
 }
 

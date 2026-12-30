@@ -27,6 +27,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -41,7 +43,7 @@ data class CreatedOrderResult(
 interface OrderRepository {
     suspend fun loadCart(): List<ServerCartItem>
     suspend fun insertCartItem(menuId: String, options: MenuOptions, quantity: Int, unitPrice: Int): ServerCartItem
-    suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem
+    suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int, options: MenuOptions? = null): ServerCartItem
     suspend fun removeCartItem(previous: ServerCartItem)
     suspend fun createPersonalOrder(
         storeId: String,
@@ -160,26 +162,37 @@ class SupabaseOrderRepository(
         return saved
     }
 
-    override suspend fun updateCartItem(previous: ServerCartItem, quantity: Int, unitPrice: Int): ServerCartItem {
+    override suspend fun updateCartItem(
+        previous: ServerCartItem, quantity: Int, unitPrice: Int, options: MenuOptions?,
+    ): ServerCartItem {
         requireOwnSession()
         require(previous.userId == userId && quantity in 1..MAX_CART_QUANTITY && unitPrice >= 0)
+        val json = options?.toCartJson() ?: previous.selectedOptions
         val saved = client.from("cart_items").update(buildJsonObject {
             put("quantity", quantity)
             put("unit_price", unitPrice)
+            if (options != null) put("selected_options", json)
         }) {
-            // Compare the previous row so a concurrent device's quantity change is not overwritten.
+            // Compare the previous row so a concurrent device's option/quantity change is not overwritten.
             filter {
                 eq("id", previous.id)
                 eq("user_id", userId)
                 eq("menu_id", previous.menuId)
                 eq("quantity", previous.quantity)
                 eq("unit_price", previous.unitPrice)
+                (previous.selectedOptions as? JsonObject)?.let { options ->
+                    for (key in listOf("temperature", "size", "extraShot", "vanillaSyrup", "fork")) {
+                        val value = options[key]
+                        if (value == null || value == JsonNull) exact("selected_options->>$key", null)
+                        else if (value is JsonPrimitive) eq("selected_options->>$key", value.content)
+                    }
+                }
             }
             select(cartColumns)
         }.decodeList<ServerCartItem>().single()
         requireOwnSession()
         check(saved.id == previous.id && saved.userId == userId && saved.menuId == previous.menuId &&
-            saved.selectedOptions == previous.selectedOptions && saved.quantity == quantity && saved.unitPrice == unitPrice)
+            saved.selectedOptions == json && saved.quantity == quantity && saved.unitPrice == unitPrice)
         return saved
     }
 
@@ -193,6 +206,13 @@ class SupabaseOrderRepository(
                 eq("menu_id", previous.menuId)
                 eq("quantity", previous.quantity)
                 eq("unit_price", previous.unitPrice)
+                (previous.selectedOptions as? JsonObject)?.let { options ->
+                    for (key in listOf("temperature", "size", "extraShot", "vanillaSyrup", "fork")) {
+                        val value = options[key]
+                        if (value == null || value == JsonNull) exact("selected_options->>$key", null)
+                        else if (value is JsonPrimitive) eq("selected_options->>$key", value.content)
+                    }
+                }
             }
             select(Columns.list("id"))
         }.decodeList<DeletedCartItem>().single()
